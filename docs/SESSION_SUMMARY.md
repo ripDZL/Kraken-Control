@@ -5,7 +5,7 @@ Current state and handoff. History is in PROGRESS.md.
 ## State (2026-11-14)
 - Kraken Control v0.12.0: native Rust app for DrunkDeer A75 Master/Ultra (gen-1, VID 352D) and A75 Ultra 2025 (gen-2, 19F5:FB3E). Public at github.com/ripDZL/Kraken-Control (`main`), MIT.
 - Release v0.12.0 published (Latest), built by `.github/workflows/release.yml` on windows-latest (tests green on Windows), zip 1.6 MB (exe 3.1 MB, static CRT) + .sha256. Repo: topics set, private vulnerability reporting on, community files incl. CODE_OF_CONDUCT; social preview = `docs/social-preview.png`.
-- Website live at https://ripdzl.github.io/Kraken-Control/ from `site/` (pages.yml). Light page + app Dark Grey surfaces, teal accent. Hero demo tabs: Simulate (drag keycap, gen-2 ranges) and Your keyboard (live keydown/keyup timeline; browsers can't read depth).
+- Website live at https://ripdzl.github.io/Kraken-Control/ from `site/` (pages.yml). Dark slate page (#121417, since 2026-11-14; was light) + app Dark Grey surfaces, teal accent. Hero demo tabs: Simulate (drag keycap, gen-2 ranges) and Your keyboard (live keydown/keyup timeline; browsers can't read depth).
 - CI (`ci.yml`, Windows, stable Rust 1.99: clippy -D warnings + tests) green on `main`.
 - Local folder `drunkdeer-rs` on the user's PC is a git working copy (branch `dev`, no upstream set; `main` tracks origin/main).
 - Branch `dev` is on GitHub (pushed 2026-11-14 with the user's OK) for unreleased work; merge to `main`, tag, release or version bump only when the user says. Commits must use `228260327+ripDZL@users.noreply.github.com` (never the account email; GitHub email privacy is on).
@@ -31,7 +31,8 @@ Current state and handoff. History is in PROGRESS.md.
 
 ## Handoff (2026-11-14)
 - 0.13.1 merged to `main` (user: "lets update", 2026-11-14): fast-forward of `dev` (FN-layer advanced keys + macro keys, macro names, gen-2 UI overhaul, six themes, eight fonts). CHANGELOG `[0.13.1] - 2026-11-14`; README screenshots advanced-gen2 / lighting-gen2 retaken. `dev` = `main`.
-- Left for the user: push tag `v0.13.1` (session's git proxy refuses tags) -> Release workflow builds the DRAFT -> paste the CHANGELOG 0.13.1 entry into "What's new" -> Publish. Local copy: `git checkout main && git pull`.
+- v0.13.1 tagged by the user and published 2026-11-14. Release "What's new" replaced with the CHANGELOG 0.13.1 entry (it held a chat summary). CHANGELOG 0.13.1 tidied (order, knob-marker fix line).
+- Website + README brought up to date 2026-11-14: dark site theme, themes / fonts / live depth / FN-layer advanced keys / macro names / lighting direction + live view; all four README screenshots retaken at 0.13.1.
 - Open checks: TODO "Hardware (A75 Ultra 2025, `dev`)" UI list and the Windows theme / font check.
 - Parked: Windows memory creep (TODO).
 

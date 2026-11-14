@@ -4,16 +4,13 @@ Notable changes to Kraken Control. Versions follow [Semantic Versioning](https:/
 
 ## [0.13.1] - 2026-11-14
 
-- **Six themes:** Settings › Appearance now offers Dark Grey (default), Dark, White, Colour-blind Dark, Colour-blind Light and Black-Plumb. The colour-blind themes keep selected, unsaved, error and advanced-key colours apart with any type of colour blindness and mark selected keys with a thick outline. Changed keys on the Keymap page (2025 A75 Ultra) are now outlined, like on the original boards.
-- **Eight fonts:** Settings › Appearance › Font: Atkinson Hyperlegible Next, Inter, Roboto, Open Sans, Noto Sans, Fira Sans, Figtree and JetBrains Mono (all free, SIL Open Font License), or the theme's own font. Each is sized to take the same room, so every page fits in any font and theme. Theme and font are included in Kraken's back-up file.
-
-- **Cleaner pages (A75 Ultra 2025):** Performance has the same Selected keys / Whole keyboard cards as the original A75 boards; anti-shake level and Adaptive Stable moved there from Settings. Keymap, Advanced keys (with each editor in its own card), macros, Lighting (Custom colours tools in their own card) and Settings use labelled rows with a short explanation under each option.
-
-- **Macro names (A75 Ultra 2025):** give macros a name in the macro editor. Names are kept on this PC (the keyboard stores macros without names) and are included in Kraken's back-up file.
-
-- **Advanced keys and macros on FN layers (A75 Ultra 2025):** Advanced keys has a Main / FN1 / FN2 / FN3 selector; new advanced keys and macro keys go on the layer shown, like the official driver. The list shows every layer.
-
+- **Six themes:** Settings › Appearance offers Dark Grey (default), Dark, White, Colour-blind Dark, Colour-blind Light and Black-Plumb. The colour-blind themes keep selected, unsaved, error and advanced-key colours apart with any type of colour blindness and mark selected keys with a thick outline, so nothing depends on colour alone.
+- **Eight fonts:** Settings › Appearance › Font: Atkinson Hyperlegible Next, Inter, Roboto, Open Sans, Noto Sans, Fira Sans, Figtree or JetBrains Mono (all free, SIL Open Font License), or the theme's own font. Each is sized to take the same room, so every page fits in any font and theme. Theme and font are included in Kraken's back-up file.
+- **Cleaner pages (A75 Ultra 2025):** Performance has the same Selected keys / Whole keyboard cards as the original A75 boards; anti-shake level and Adaptive Stable moved there from Settings. Keymap, Advanced keys (each editor in its own card), macros, Lighting (Custom colours tools in their own card) and Settings use labelled rows with a short explanation under each option. Changed keys on the Keymap page are outlined, like on the original boards.
 - **Live key depth (A75 Ultra 2025):** Performance › Show live key depth shades each key as you press it and marks its actuation point, as the official driver's Performance tab does.
+- **Advanced keys and macros on FN layers (A75 Ultra 2025):** Advanced keys has a Main / FN1 / FN2 / FN3 selector; new advanced keys and macro keys go on the layer shown, like the official driver. The list shows every layer.
+- **Macro names (A75 Ultra 2025):** give macros a name in the macro editor. Names are kept on this PC (the keyboard stores macros without names) and are included in Kraken's back-up file.
+- **Fix:** the marker on the selected knob action (original A75, Keymap) was missing from the fonts and did not show.
 
 ## [0.13.0] - 2026-11-12
 

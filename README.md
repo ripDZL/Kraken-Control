@@ -52,27 +52,31 @@ product ID.
 - Keymap: remap every layer from a picker of letters, symbols, F-keys,
   navigation, modifiers, numpad, media and mouse keys. Firmware, reset and
   calibration functions are never offered.
-- Lighting: effects, brightness, speed, colour, and per-key custom colours.
-  Save lighting presets and switch between them with one click.
+- Lighting: effects, brightness, speed, colour, and per-key custom colours
+  with highlight groups and patterns. Save lighting presets and switch between
+  them with one click.
 - Profiles: switch, add and remove the keyboard's onboard profiles.
 - Move to another PC: export every setting (keyboard and app) to one JSON
   file and import it on a fresh install. Imported values are checked before
   anything reaches the keyboard.
 - Import profiles exported by the official 2025 web driver (key travel,
   keymap, advanced keys).
+- Live key depth: watch each key go down as you press it, against its
+  actuation point.
 - Six themes: Dark Grey (default), Dark, White, Colour-blind Dark,
   Colour-blind Light and Black-Plumb, all checked for WCAG text contrast. The
   colour-blind themes are checked against simulated protanopia, deuteranopia
   and tritanopia, and mark selected keys with a thick outline so nothing
   depends on colour alone.
-- Eight free (SIL OFL) fonts to choose from, each sized to take the same room.
+- Eight free (SIL OFL) fonts: Atkinson Hyperlegible Next, Inter, Roboto, Open
+  Sans, Noto Sans, Fira Sans, Figtree and JetBrains Mono, each sized to take
+  the same room.
 - Portable mode: put a file named `portable` next to the exe and settings
   stay in a `data` folder beside it.
 
 **A75 Master / A75 Ultra (original)**
 
 - Rapid Trigger, Turbo and RT Match (Standard / Competitive / Extreme).
-- Live key depth: watch each key go down as you press it, against its actuation point.
 - Knob: set what turning, pressing and press-and-turn do.
 - Last Win and Release Dual-Trigger key pairs.
 - Default, Fn and Fn2 layers.
@@ -84,12 +88,14 @@ product ID.
 **A75 Ultra (2025)**
 
 - Rapid Trigger off / on / continuous, top and bottom dead zones.
-- Live key depth: watch each key go down as you press it, against its actuation point.
 - Four layers (Main, FN1–FN3) and the knob (press, turn left, turn right).
-- Advanced keys: SOCD pairs with priority, Rappy Snappy, One Key Switch,
-  Mod Tap, Toggle and DKS (up to four actions at different depths of one
-  key press).
-- Macros: record or build key sequences and put them on keys.
+- Advanced keys on any layer: SOCD pairs with priority, Rappy Snappy, One Key
+  Switch, Mod Tap, Toggle and DKS (up to four actions at different depths of
+  one key press).
+- Macros: record or build key sequences, name them and put them on keys on
+  any layer.
+- Lighting direction for the moving effects, and a live view of the colours
+  the keys show right now.
 - Polling rate, tick rate, anti-shake, Adaptive Stable, Win / Alt+Tab /
   Alt+F4 locks.
 
@@ -119,8 +125,8 @@ product ID.
 - Close the DrunkDeer web driver (and any other keyboard app) first. The
   keyboard handles one writer at a time.
 
-To recover a keymap, use **Reset … layer to factory** on the Keymap page, or
-the official driver's Remap › Reset all keys.
+To recover a keymap, use the Keymap page's reset to factory button (it resets
+the layer shown), or the official driver's Remap › Reset all keys.
 
 ## Install
 
@@ -161,7 +167,7 @@ Portable zip (static C runtime, runs on a PC without the VC++ runtime):
 cargo test                                         # protocol + app tests
 cargo run -p kraken-control -- --demo              # UI without a keyboard (original A75)
 cargo run -p kraken-control -- --demo-gen2         # UI without a keyboard (2025 A75 Ultra)
-cargo run -p kraken-control -- --demo --tab=lighting --theme=plumb
+cargo run -p kraken-control -- --demo --tab=lighting --theme=plumb --font=inter
 ```
 
 Other switches: `--agent` (tray mode), `--software` / `--gpu` (renderer for
@@ -201,10 +207,13 @@ interoperability.
 - [egui](https://github.com/emilk/egui), [winit](https://github.com/rust-windowing/winit),
   [softbuffer](https://github.com/rust-windowing/softbuffer) and
   [windows-sys](https://github.com/microsoft/windows-rs).
-- Fonts: [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next)
-  and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (SIL OFL 1.1);
-  symbol glyphs from Hack (MIT / Bitstream Vera) and emoji-icon-font (MIT).
-  Licence texts are in `app/res/fonts/`.
+- Fonts (SIL OFL 1.1, Latin subsets): [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next),
+  [Inter](https://github.com/rsms/inter), [Roboto](https://github.com/googlefonts/roboto-classic),
+  [Open Sans](https://github.com/googlefonts/opensans), [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic),
+  [Fira Sans](https://github.com/mozilla/Fira), [Figtree](https://github.com/erikdkennedy/figtree)
+  and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono); symbol glyphs
+  from Hack (MIT / Bitstream Vera) and emoji-icon-font (MIT). Licence texts are
+  in `app/res/fonts/`.
 
 ## Reporting problems and contributing
 

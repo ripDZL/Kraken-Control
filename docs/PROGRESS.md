@@ -187,3 +187,9 @@
 - Fonts: google/fonts variable TTFs -> static 400 / 600 instances -> Latin subsets with `tools/build_fonts.py`. Dropped IBM Plex Sans, Source Sans 3, Lexend (Reserved Font Names). Licences `OFL-<Font>.txt` (package.ps1 copies `*.txt`).
 - Gen-1 knob editor used "●" (no font had it -> empty box); now "•". Caught by the new `fonts_cover_ui_text` test.
 - Verified: tests (app 21), clippy both configs; screenshots of all 8 fonts (Performance two-column, Mod Tap editor, Settings at 1180; Custom lighting at 960; JB Mono Settings at 960) and Dark / CB Light / White (+ open combo) themes. Release exe (Linux) 4.24 -> 4.54 MB.
+
+## 2026-11-14 (0.13.1 published; README + website)
+- Release v0.13.1 (tag pushed and published by the user): "What's new" held the chat summary of the merge; replaced with the CHANGELOG entry.
+- CHANGELOG 0.13.1 reordered (themes, fonts, cleaner pages, live depth, FN layers, macro names) + knob-marker fix line.
+- README: features updated (live depth for both boards, custom-colour tools, advanced keys / macros on any layer, macro names, lighting direction + live view, font list + credits), Keymap reset wording, `--font` in Development. Screenshots performance / keymap / advanced-gen2 / lighting-gen2 retaken (0.13.1 build, 1180x760).
+- Website (`site/`): dark low-glare page (paper #121417, surface #181B1F, ink #EEF0F2, teal links #5ED6C5, teal buttons with dark text; `color-scheme: dark`), feature copy updated, two new feature cards (themes, fonts). Checked locally with headless Chrome before pushing.
