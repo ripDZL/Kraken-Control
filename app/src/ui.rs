@@ -1120,7 +1120,8 @@ impl App {
         let keys = std::mem::take(&mut self.layout);
         let unit = theme::key_unit(ui);
         let size = Vec2::new(16.25 * unit, 6.5 * unit);
-        let (resp, painter) = ui.allocate_painter(size, Sense::click());
+        let drag_select = self.tab == Tab::Performance;
+        let (resp, painter) = ui.allocate_painter(size, if drag_select { Sense::click_and_drag() } else { Sense::click() });
         theme::plate(&painter, resp.rect);
         let origin = resp.rect.min;
         let gap = (unit * 0.06).max(2.0);
@@ -1150,6 +1151,12 @@ impl App {
             self.knob_event = Some(self.knob_event.unwrap_or(KnobEvent::RotateRight));
         }
 
+        // Keys inside a dragged box (Performance): shown selected while dragging,
+        // selected on release (added to the selection with Ctrl / Shift).
+        let marquee = drag_select.then(|| theme::marquee(ui, &resp)).flatten();
+        let boxed: BTreeSet<u8> = marquee.map_or_else(BTreeSet::new, |(m, _)| {
+            keys.iter().filter(|k| key_rect(origin, unit, gap, k).intersects(m)).map(|k| k.slot).collect()
+        });
         let factory_layer = self.factory.layers[self.layer as usize];
         let picked = self.pick.and_then(|(_, first)| first);
         let small = FontId::proportional(theme::key_font(unit, 0.22, 9.0, 13.0));
@@ -1167,6 +1174,7 @@ impl App {
             }
             let slot = key.slot as usize;
             let (selected, accent) = match self.tab {
+                Tab::Performance if marquee.is_some() => (boxed.contains(&key.slot) || (ctrl && self.selected.contains(&key.slot)), false),
                 Tab::Performance => (self.selected.contains(&key.slot), false),
                 Tab::Keymap => (self.selected.contains(&key.slot), self.keymap.get(self.layer, slot) != factory_layer[slot]),
                 Tab::Advanced => (picked == Some(key.slot), false),
@@ -1228,6 +1236,15 @@ impl App {
                         painter.text(rect.left_bottom() + Vec2::new(pad, -pad), Align2::LEFT_BOTTOM, t, tiny.clone(), pal().key_tag);
                     }
                 }
+            }
+        }
+        if let Some((m, done)) = marquee {
+            theme::paint_marquee(&painter, m);
+            if done {
+                if !ctrl {
+                    self.selected.clear();
+                }
+                self.selected.extend(boxed);
             }
         }
         if self.tab == Tab::Lighting && self.light.custom {
@@ -1391,7 +1408,7 @@ impl App {
             });
         });
         if self.selected.is_empty() {
-            theme::help(ui, "Click a key on the keyboard to change it. Ctrl+click adds more keys.");
+            theme::help(ui, "Click a key on the keyboard to change it, or drag a box around several. Ctrl+click adds more keys.");
             return;
         }
         let names: Vec<&str> = self.selected.iter().take(6).map(|&s| self.key_name(s)).collect();
@@ -2003,9 +2020,9 @@ impl App {
                 Some("Live key depth: the shading shows how far each key is pressed and changes colour past its actuation point (the line across the key).")
             }
             Tab::Performance if self.flags.rapid_trigger => {
-                Some("Big number: actuation point in mm. Small pair: press and release sensitivity (- = keyboard default). Ctrl+click selects more keys.")
+                Some("Big number: actuation point in mm. Small pair: press and release sensitivity (- = keyboard default). Drag a box or Ctrl+click to select more keys.")
             }
-            Tab::Performance => Some("Numbers show the actuation point in mm. Ctrl+click selects more keys."),
+            Tab::Performance => Some("Numbers show the actuation point in mm. Drag a box or Ctrl+click to select more keys."),
             Tab::Keymap => Some("Keys show what they send on this layer. Outlined keys differ from the factory layout."),
             Tab::Advanced => Some("Outlined keys belong to a pair."),
             _ => None,

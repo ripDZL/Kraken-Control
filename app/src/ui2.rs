@@ -1129,7 +1129,7 @@ impl Gen2Panel {
     fn keyboard_legend(&self) -> Option<&'static str> {
         match self.tab {
             Tab::Performance if self.live_depth => Some("Live key depth: the shading shows how far each key is pressed and changes colour past its actuation point (the line across the key)."),
-            Tab::Performance => Some("Big number: actuation point in mm. Small pair: Rapid Trigger press and release sensitivity (C = continuous). Ctrl+click selects more keys."),
+            Tab::Performance => Some("Big number: actuation point in mm. Small pair: Rapid Trigger press and release sensitivity (C = continuous). Drag a box or Ctrl+click to select more keys."),
             Tab::Keymap => Some("Keys show what they send on this layer. Outlined keys differ from the factory layout. Click the knob's left, middle or right part for turning and pressing."),
             Tab::Advanced => Some("Outlined keys are advanced keys or macro keys on the layer chosen below; the tag says which kind."),
             _ => None,
@@ -1141,21 +1141,28 @@ impl Gen2Panel {
         let live_now = Instant::now();
         let unit = theme::key_unit(ui);
         let size = Vec2::new(16.25 * unit, 6.4 * unit);
-        let (resp, painter) = ui.allocate_painter(size, Sense::click());
+        let drag_select = self.tab == Tab::Performance;
+        let (resp, painter) = ui.allocate_painter(size, if drag_select { Sense::click_and_drag() } else { Sense::click() });
         theme::plate(&painter, resp.rect);
         let origin = resp.rect.min;
         let gap = (unit * 0.06).max(2.0);
         let additive = ui.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.shift);
+        let key_rect = |k: &gen2::LayoutKey| {
+            Rect::from_min_size(origin + Vec2::new(k.x * unit + gap / 2.0, k.y * unit + gap / 2.0), Vec2::new(k.w * unit - gap, k.h * unit - gap))
+        };
+        // Keys inside a dragged box (Performance): shown selected while dragging,
+        // selected on release (added to the selection with Ctrl / Shift).
+        let marquee = drag_select.then(|| theme::marquee(ui, &resp)).flatten();
+        let boxed: BTreeSet<usize> = marquee.map_or_else(BTreeSet::new, |(m, _)| {
+            (0..self.layout.len()).filter(|&i| self.slots[i].is_some() && key_rect(&self.layout[i]).intersects(m)).collect()
+        });
         let (small, big, tiny) = (theme::key_font(unit, 0.22, 9.0, 13.0), theme::key_font(unit, 0.26, 10.0, 15.0), theme::key_font(unit, 0.16, 8.0, 11.0));
         let teal = pal().key_tag;
         let mut clicked = None;
         let mut right_clicked = None;
         let mut rects = Vec::with_capacity(self.layout.len());
         for (i, k) in self.layout.iter().enumerate() {
-            let rect = Rect::from_min_size(
-                origin + Vec2::new(k.x * unit + gap / 2.0, k.y * unit + gap / 2.0),
-                Vec2::new(k.w * unit - gap, k.h * unit - gap),
-            );
+            let rect = key_rect(k);
             rects.push(rect);
             let slot = self.slots.get(i).copied().flatten().map(|s| s as usize);
             let r = ui.interact(rect, ui.id().with(("g2key", i)), if slot.is_some() { Sense::click() } else { Sense::hover() });
@@ -1168,6 +1175,7 @@ impl Gen2Panel {
             let selected = match self.tab {
                 Tab::Advanced => self.draft_keys().contains(&i),
                 Tab::Lighting | Tab::Profiles | Tab::Settings => false,
+                Tab::Performance if marquee.is_some() => boxed.contains(&i) || (additive && self.selected.contains(&i)),
                 _ => self.knob_sel.is_none() && self.selected.contains(&i),
             };
             let key_color = match (self.tab == Tab::Lighting, live_view) {
@@ -1266,6 +1274,15 @@ impl Gen2Panel {
             }
         }
 
+        if let Some((m, done)) = marquee {
+            theme::paint_marquee(&painter, m);
+            if done {
+                if !additive {
+                    self.selected.clear();
+                }
+                self.selected.extend(boxed);
+            }
+        }
         match self.tab {
             Tab::Lighting if live_view => {} // live view: nothing to edit on the keys
             Tab::Lighting => {
@@ -1385,7 +1402,7 @@ impl Gen2Panel {
         });
         let sel = self.selected_slots();
         if sel.is_empty() {
-            theme::help(ui, "Click a key on the keyboard to change it. Ctrl+click adds more keys.");
+            theme::help(ui, "Click a key on the keyboard to change it, or drag a box around several. Ctrl+click adds more keys.");
             return;
         }
         let first = self.triggers[sel[0]];

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Painter, Rect, Response,
+    self, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Painter, Pos2, Rect, Response,
     RichText, Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2,
 };
 use serde::{Deserialize, Serialize};
@@ -956,6 +956,34 @@ pub fn mm(v: f32) -> String {
 }
 
 /// Plate behind the keys.
+/// Drag-a-box selection on the keyboard (Performance). `resp` is the plate's
+/// response and must sense drags; keys sense clicks only, so a press that
+/// moves past egui's click threshold becomes this drag even on a key.
+/// Returns the box (clipped to the plate) while dragging, `done` = released
+/// this frame. Paint it with [`paint_marquee`] after the keys.
+pub fn marquee(ui: &Ui, resp: &Response) -> Option<(Rect, bool)> {
+    let id = resp.id.with("marquee");
+    if resp.drag_started() {
+        if let Some(p) = ui.input(|i| i.pointer.press_origin()) {
+            ui.ctx().data_mut(|d| d.insert_temp(id, p));
+        }
+    }
+    let start: Pos2 = ui.ctx().data(|d| d.get_temp(id))?;
+    let now = ui.input(|i| i.pointer.latest_pos()).unwrap_or(start);
+    let rect = Rect::from_two_pos(start, now).intersect(resp.rect);
+    let done = !resp.dragged();
+    if done {
+        ui.ctx().data_mut(|d| d.remove::<Pos2>(id));
+    }
+    Some((rect, done))
+}
+
+pub fn paint_marquee(painter: &Painter, rect: Rect) {
+    let p = pal();
+    painter.rect_filled(rect, 3.0, p.accent.gamma_multiply(0.14));
+    painter.rect_stroke(rect, 3.0, Stroke::new(1.5_f32, p.accent), StrokeKind::Inside);
+}
+
 pub fn plate(painter: &Painter, rect: Rect) {
     painter.rect_filled(rect.expand(8.0), 10.0, pal().plate);
 }
