@@ -1,10 +1,11 @@
-# Build, lint and test on Windows for every push to main and every pull request.
+# Build, lint and test on Windows for every push to main or dev and every pull
+# request; also checks CHANGELOG.md has a section for the Cargo.toml version.
 
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 permissions:
@@ -26,3 +27,6 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --locked
+
+      - name: Release notes
+        run: python .github/scripts/release_notes.py --check

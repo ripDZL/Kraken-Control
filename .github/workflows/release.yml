@@ -1,5 +1,6 @@
 # Builds the portable zip on a GitHub Windows runner and attaches it to a
-# DRAFT release. Review the draft on the Releases page, then press Publish.
+# DRAFT release whose "What's new" is the version's CHANGELOG.md section.
+# Review the draft on the Releases page, then press Publish.
 #
 # Start it by pushing a tag that matches Cargo.toml's version:
 #   git tag v0.12.0
@@ -60,6 +61,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $name = "KrakenControl-$env:VERSION-portable.zip"
-          $notes = (Get-Content .github/release-notes.md -Raw).Replace('{{VERSION}}', $env:VERSION).Replace('{{SHA256}}', $env:SHA256)
-          Set-Content -Path notes.md -Value $notes -Encoding utf8
+          # What's new = this version's CHANGELOG.md section (fails if there is none).
+          python .github/scripts/release_notes.py $env:VERSION $env:SHA256 notes.md
+          if ($LASTEXITCODE -ne 0) { throw "release notes: no CHANGELOG section for $env:VERSION" }
           gh release create $env:TAG "dist/$name" "dist/$name.sha256" --draft --title "Kraken Control $env:VERSION" --notes-file notes.md

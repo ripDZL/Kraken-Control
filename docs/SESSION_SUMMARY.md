@@ -13,7 +13,7 @@ Current state and handoff. History is in PROGRESS.md.
 ## Workflow
 - Cloud: add_repo ripDZL/Kraken-Control, clone, edit, `cargo test` / clippy (cloud cargo 1.97; CI has newer lints), push `main`. User runs `git pull`.
 - Session limits: tag pushes refused by the git proxy (HTTP 403); releases and repo settings refused by the API proxy. Tags: user pushes. Releases / settings: user, or the Claude app's built-in browser (signed in to GitHub).
-- Release: bump `Cargo.toml` version + CHANGELOG, push, user tags `v<version>` -> draft release -> paste CHANGELOG entry into "What's new" -> Publish.
+- Release: bump `Cargo.toml` version + dated CHANGELOG section, push, user tags `v<version>` -> draft release (What's new filled from CHANGELOG by the workflow) -> check -> Publish.
 - Screenshots: `xvfb-run -s "-screen 0 1180x760x24"` + `import -window root`; `APPDATA=<dir>` isolates state; move the pointer away (python-xlib warp) to avoid tooltips. Taller views: run `Xvfb -displayfd` with a taller screen and resize the window with python-xlib (`configure(width, height)`); XTest `fake_input` clicks work for demo checks.
 - Device VM has no Rust; don't run git there (no delete permission -> stale .lock files). Files copied to the PC via device tools get C2PA metadata added to images.
 

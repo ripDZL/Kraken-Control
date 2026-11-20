@@ -2,7 +2,7 @@ Portable build for Windows 10 and 11 (64-bit). Nothing to install, no .NET, no W
 
 ## What's new
 
-<!-- Edit before publishing. -->
+<!-- Filled from CHANGELOG.md by .github/scripts/release_notes.py. -->
 
 ## Download and run
 

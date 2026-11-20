@@ -81,7 +81,7 @@
 - [x] v0.12.0 draft release built by CI (zip + .sha256).
 - [x] Published v0.12.0 (2026-11-10, Latest) with CHANGELOG notes; topics set; private vulnerability reporting on.
 - [x] Social preview set to `docs/social-preview.png` (verified identical SHA-256).
-- [ ] Optional: release workflow fills What's new from CHANGELOG.
+- [x] Release workflow fills What's new from CHANGELOG (2026-11-20, `dev`; script reproduces the published 0.13.1 notes exactly). CI also runs on `dev` pushes and checks the CHANGELOG section.
 
 ## Back-up (v0.12.0)
 - [ ] Windows: Export / Import dialogs, import into a fresh install, Save to keyboard after import (both boards).
