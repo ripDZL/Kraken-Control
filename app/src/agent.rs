@@ -1,6 +1,7 @@
 //! Background tray agent (`kraken-control --agent`). No window, no GL, no
 //! persistent device handle: a hidden message window, a tray icon with a
-//! menu, and a foreground-window hook that switches onboard slots per app.
+//! menu, and a foreground-window hook that switches onboard profiles per app
+//! (original A75 with firmware 0.081+, and the 2025 A75 Ultra).
 //! The keyboard is opened only for each switch (under the cross-process lock).
 
 #[cfg(any(windows, feature = "check-win"))]
@@ -27,8 +28,9 @@ mod imp {
         WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
     };
 
+    use crate::device::SlotState;
     use crate::store::AgentConfig;
-    use crate::{device, log, sys};
+    use crate::{device, device2, log, sys};
 
     const WM_TRAY: u32 = WM_APP + 1;
     /// From the worker: wparam = current slot + 1 (0 = unknown).
@@ -154,6 +156,25 @@ mod imp {
         0
     }
 
+    /// Onboard profiles of whichever keyboard is connected (the original A75
+    /// first, then the 2025 A75 Ultra), after switching to `target` if given.
+    /// The flag says whether a switch happened.
+    fn profiles(wait_ms: u32, target: Option<u8>) -> io::Result<(SlotState, bool)> {
+        let gen1 = device::one_shot(wait_ms, |s| {
+            let st = s.slot_state()?;
+            let Some(t) = target.filter(|&t| t != st.current) else { return Ok((st, false)) };
+            if t >= st.count {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("profile {} does not exist (keyboard has {})", t + 1, st.count)));
+            }
+            s.select_slot(t, st.count)?;
+            Ok((SlotState { current: t, count: st.count }, true))
+        });
+        match gen1 {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => device2::one_shot_profile(wait_ms, target),
+            r => r,
+        }
+    }
+
     /// Opens the keyboard, switches to `job.slot` if needed. Requests are
     /// coalesced: only the latest target matters.
     fn worker(rx: Receiver<Job>, hwnd: isize) {
@@ -161,23 +182,12 @@ mod imp {
             while let Ok(newer) = rx.try_recv() {
                 job = newer;
             }
-            let res = device::one_shot(SWITCH_LOCK_MS, |s| {
-                let st = s.slot_state()?;
-                if job.slot >= st.count {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("slot {} does not exist (keyboard has {})", job.slot + 1, st.count),
-                    ));
-                }
-                if st.current != job.slot {
-                    s.select_slot(job.slot, st.count)?;
-                    log::line(format!("agent: {} -> slot {}", job.why, job.slot + 1));
-                }
-                Ok(job.slot)
-            });
-            match res {
-                Ok(slot) => unsafe {
-                    PostMessageW(hwnd as HWND, WM_SLOT, slot as usize + 1, 0);
+            match profiles(SWITCH_LOCK_MS, Some(job.slot)) {
+                Ok((st, switched)) => unsafe {
+                    if switched {
+                        log::line(format!("agent: {} -> profile {}", job.why, st.current + 1));
+                    }
+                    PostMessageW(hwnd as HWND, WM_SLOT, st.current as usize + 1, 0);
                 },
                 Err(e) => log::line(format!("agent: switch for {} failed: {e}", job.why)),
             }
@@ -225,7 +235,7 @@ mod imp {
 
     fn tip_text(slot: Option<u8>) -> String {
         match slot {
-            Some(i) => format!("Kraken Control — slot {}", i + 1),
+            Some(i) => format!("Kraken Control — profile {}", i + 1),
             None => "Kraken Control".into(),
         }
     }
@@ -263,7 +273,7 @@ mod imp {
             s.cfg.auto_switch
         })
         .unwrap_or(false);
-        let slots = device::one_shot(MENU_LOCK_MS, |s| s.slot_state()).ok();
+        let slots = profiles(MENU_LOCK_MS, None).ok().map(|(st, _)| st);
         let autostart = sys::autostart_enabled();
         if let Some(st) = &slots {
             with_state(|s| s.slot = Some(st.current));
@@ -280,13 +290,13 @@ mod imp {
                 Some(st) => {
                     for i in 0..st.count {
                         let check = if i == st.current { MF_CHECKED } else { 0 };
-                        add(MF_STRING | check, ID_SLOT0 + i as usize, &format!("Slot {}", i + 1));
+                        add(MF_STRING | check, ID_SLOT0 + i as usize, &format!("Profile {}", i + 1));
                     }
                 }
                 None => add(MF_STRING | MF_GRAYED, 0, "Keyboard not available"),
             }
             add(MF_SEPARATOR, 0, "");
-            add(MF_STRING | if auto { MF_CHECKED } else { 0 }, ID_AUTO, "Switch slot by active app");
+            add(MF_STRING | if auto { MF_CHECKED } else { 0 }, ID_AUTO, "Switch profile by active app");
             add(MF_STRING | if autostart { MF_CHECKED } else { 0 }, ID_AUTOSTART, "Start with Windows");
             add(MF_SEPARATOR, 0, "");
             add(MF_STRING, ID_EXIT, "Exit");

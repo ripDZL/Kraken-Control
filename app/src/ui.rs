@@ -8,7 +8,7 @@ use dd_proto::knob::{self, KnobEvent, KnobMap};
 use dd_proto::model::KNOB_POS;
 use dd_proto::packets::{self, CommonFlags, Travel};
 use dd_proto::rtp::{self, MatchMode, RdtPair};
-use dd_proto::{led, pattern};
+use dd_proto::{gen2, led, pattern};
 use dd_proto::{Identity, KeyAction, KeyDef, Keymap, Layer, Model, SLOTS};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
@@ -1728,7 +1728,7 @@ impl App {
         }
     }
 
-    /// Tray agent and Start with Windows (Settings page, gen-1).
+    /// Tray agent and Start with Windows (Settings page, both boards).
     fn tray_settings(&mut self, ui: &mut egui::Ui) {
         self.refresh_agent_status();
         if self.running_apps.is_empty() {
@@ -1771,7 +1771,7 @@ impl App {
 
     }
 
-    /// Per-app profile rules (Profiles page, gen-1).
+    /// Per-app profile rules (Profiles page, both boards).
     fn per_app(&mut self, ui: &mut egui::Ui) {
         self.refresh_agent_status();
         if self.running_apps.is_empty() {
@@ -1780,8 +1780,10 @@ impl App {
         ui.ctx().request_repaint_after(Duration::from_secs(1));
         theme::section(ui, "Switch profile per app");
         theme::help(ui, "The tray agent switches to the profile you pick whenever that app comes to the front.");
-        let count = self.slots.unwrap_or(rtp::MAX_SLOTS);
-        if self.slots.is_none() {
+        // Rules are profile numbers, used with whichever keyboard is connected.
+        let known = if self.board == Board::Gen2 { Some(gen2::PROFILES) } else { self.slots };
+        let count = known.unwrap_or(rtp::MAX_SLOTS);
+        if known.is_none() {
             theme::help(ui, "Profile count unknown (keyboard not connected, or firmware older than 0.081).");
         }
         let mut changed = ui.checkbox(&mut self.agent_cfg.auto_switch, "Switch profile to match the app in front").changed();
@@ -2108,10 +2110,12 @@ impl App {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             names_changed = self.gen2.body(ui, &mut self.store.macro_names);
             if page == Tab::Profiles {
+                theme::card(ui, |ui| self.per_app(ui));
                 theme::card(ui, |ui| self.backup_card(ui));
             }
             if page == Tab::Settings {
                 self.common_settings(ui);
+                theme::card(ui, |ui| self.tray_settings(ui));
             }
         });
         if names_changed {

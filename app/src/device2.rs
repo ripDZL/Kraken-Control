@@ -148,6 +148,40 @@ struct Session {
     travel: Option<Vec<(Action, u16)>>,
 }
 
+/// Tray agent: current profile of the first supported board, after switching
+/// to `target` when one is given (checked by reading the profile back). Opens
+/// the board only for this, under the cross-process lock, like
+/// `device::one_shot`; a UI that has it open notices the switch on its next
+/// keep-alive and reloads.
+/// Returns the profile state and whether a switch happened.
+pub fn one_shot_profile(wait_ms: u32, target: Option<u8>) -> io::Result<(crate::device::SlotState, bool)> {
+    let _lock = hid::lock(wait_ms).ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, "keyboard busy (another Kraken Control process is using it)"))?;
+    let count = gen2::PROFILES;
+    for info in hid::candidates_gen2() {
+        let Some(board) = gen2::board(info.pid) else { continue };
+        let Ok(dev) = HidDevice::open(&info) else { continue };
+        let mut s = Session { dev, name: board.name, profile: 0, quiet: false, switched_to: None, warned_echo: false, travel: None };
+        if s.drain().is_err() {
+            continue;
+        }
+        let current = s.profile()?;
+        let Some(t) = target.filter(|&t| t != current) else {
+            return Ok((crate::device::SlotState { current, count }, false));
+        };
+        if t >= count {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("profile {} does not exist (keyboard has {count})", t + 1)));
+        }
+        s.request(&gen2::select_profile(t))?;
+        thread::sleep(Duration::from_millis(100));
+        let now = s.profile()?;
+        if now != t {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("keyboard still reports profile {}", now + 1)));
+        }
+        return Ok((crate::device::SlotState { current: now, count }, true));
+    }
+    Err(io::Error::new(io::ErrorKind::NotFound, "keyboard not found"))
+}
+
 impl Session {
     fn log(&self, dir: &str, bytes: &[u8]) {
         if !self.quiet {
