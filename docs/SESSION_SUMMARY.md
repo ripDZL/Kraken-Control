@@ -29,11 +29,11 @@ Current state and handoff. History is in PROGRESS.md.
 - Gen-1 Lighting (v0.9) on hardware; gen-2 Toggle add/remove; tray agent end-to-end.
 - Gen-2 DKS / Rappy Snappy / One Key Switch editors and macros (2026-11-11): user ran build a655f15 on the 2025 A75 Ultra, "everything seems okay" (not itemised, no log). Check list in TODO "Web-driver parity".
 
-## Handoff (2026-11-14)
-- 0.13.1 merged to `main` (user: "lets update", 2026-11-14): fast-forward of `dev` (FN-layer advanced keys + macro keys, macro names, gen-2 UI overhaul, six themes, eight fonts). CHANGELOG `[0.13.1] - 2026-11-14`; README screenshots advanced-gen2 / lighting-gen2 retaken. `dev` = `main`.
-- v0.13.1 tagged by the user and published 2026-11-14. Release "What's new" replaced with the CHANGELOG 0.13.1 entry (it held a chat summary). CHANGELOG 0.13.1 tidied (order, knob-marker fix line).
-- Website + README brought up to date 2026-11-14: dark site theme, themes / fonts / live depth / FN-layer advanced keys / macro names / lighting direction + live view; all four README screenshots retaken at 0.13.1.
-- Open checks: TODO "Hardware (A75 Ultra 2025, `dev`)" UI list and the Windows theme / font check.
+## Handoff (2026-11-20)
+- GitHub `main` = eda0a4b (0.13.1 published, README / website / release notes up to date). `dev` = `main` + 2026-11-20 work, unreleased (CHANGELOG "Unreleased"): release notes from CHANGELOG in the workflow, original-A75 editor restyle + Highlight groups, drag-select on Performance, tray agent per-app profiles for the 2025 A75 Ultra. README / site text updated on `dev` (site goes live only from `main`).
+- User's PC: on `main` (was ce790d5 at 2026-11-20); gets `dev` with `git checkout dev && git pull origin dev`.
+- Open checks: TODO hardware lists for `dev` (gen-2 tray agent, gen-1 editors, drag-select), plus the 0.13.1 Windows theme / font check.
+- Merge to `main` / version bump / tag only when the user says.
 - Parked: Windows memory creep (TODO).
 
 ## Next

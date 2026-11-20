@@ -48,7 +48,8 @@ product ID.
 **Both keyboards**
 
 - Performance: per-key actuation point and Rapid Trigger press/release
-  sensitivity, with multi-select and WASD/All/None shortcuts.
+  sensitivity. Select keys by clicking, Ctrl+clicking or dragging a box, or
+  with the WASD/All/None shortcuts.
 - Keymap: remap every layer from a picker of letters, symbols, F-keys,
   navigation, modifiers, numpad, media and mouse keys. Firmware, reset and
   calibration functions are never offered.
@@ -56,6 +57,8 @@ product ID.
   with highlight groups and patterns. Save lighting presets and switch between
   them with one click.
 - Profiles: switch, add and remove the keyboard's onboard profiles.
+- Tray agent: switches the onboard profile when an app comes to the front,
+  can start with Windows; no window or graphics use while it runs.
 - Move to another PC: export every setting (keyboard and app) to one JSON
   file and import it on a fresh install. Imported values are checked before
   anything reaches the keyboard.
@@ -81,9 +84,6 @@ product ID.
 - Last Win and Release Dual-Trigger key pairs.
 - Default, Fn and Fn2 layers.
 - Profiles saved on the PC: load one, then Save to keyboard.
-- Lighting patterns painted across the board.
-- Tray agent: switches onboard profiles per app, start with Windows, no
-  window or graphics use while it runs.
 
 **A75 Ultra (2025)**
 

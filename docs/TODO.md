@@ -48,7 +48,8 @@
 - [ ] v0.8.1 (compiled since v0.10; hardware check pending): Stripes, Checker (brush + 2nd colour), palettes Sunset/Ocean/Forest/Fire/Vapor/Ice (3-stop blend along direction).
 - [ ] Firmware effects using per-key colours (user request): official UI only writes func [12]=0 (single); unknown whether any [12] value makes effects use the 0B table. Needs bundle check (no guessing per CLAUDE.md).
 - [ ] Gen-2 animated custom lighting: Animated host effects only if bundle has a RAM-only live RGB command (search `gen2-bundle` for music/screen-sync); repeated 0B writes may wear storage (unknown if 0B is flash). Bundle folder access was blocked this session.
-- [ ] Tray agent per-app switching for gen-2 profiles (cmd 0E).
+- [x] Tray agent per-app switching for gen-2 profiles (cmd 0E) (2026-11-20, `dev`; compiles for Windows, hardware untested).
+- [ ] Hardware (2025 A75 Ultra, `dev`): tray menu lists Profile 1-4 with the current one ticked; picking one switches; a rule switches when its app comes to the front (log `agent: <exe> -> profile N`); with the UI open, the UI follows the switch (log `gen2: profile changed to N`) and no "keyboard busy" errors.
 - [ ] Other gen-2 boards (FB5C A75 Pro, FB5E A75 Master gen-2 / layout K75M, X60) — need layouts from bundle.
 
 ## P2
@@ -58,7 +59,7 @@
 - [x] Performance pass 2 (v0.11.0): software renderer (default) — Linux-verified only.
 - [ ] Windows (builds since v0.11; user: "looks good so far"): check software renderer (window, typing, clipboard, DPI scaling, resize, minimise/restore), memory vs GPU, frame ms maximised.
 - [ ] Other models: extract tables from bundle (tools in C# fork `tools/antler-extract/`).
-- [ ] Drag-rectangle multi-select.
+- [x] Drag-rectangle multi-select (Performance, both boards; 2026-11-20, `dev`). Ctrl/Shift+drag adds: not verifiable in Xvfb (XTest Ctrl doesn't reach the app; Ctrl+click fails the same way there), same check as Ctrl+click.
 
 ## Web-driver parity (user request 2026-11-11)
 - [x] Gen-1: live key depth (Performance > Show live key depth; needs Turbo off).
@@ -94,7 +95,8 @@
 - [x] Gen-2 Performance: same Selected keys / Whole keyboard cards as gen-1 (2026-11-14, `dev`). Anti-shake level + Adaptive Stable moved from Settings to Whole keyboard; polling, tick rate, key locks stay in Settings.
 - [x] Restyle gen-2 Keymap / Advanced / Lighting editors (setting rows, helper text, primary Create / Apply; 2026-11-14, `dev`, demo-tested both themes, 1180 and 960 wide).
 - [ ] Hardware (A75 Ultra 2025, `dev`): Performance cards (edit, Save, Reload), Whole keyboard anti-shake / Adaptive Stable save, Advanced editors (SOCD / RS / OKS / MT / Toggle / DKS create + DKS edit), macro editor, Custom colours tools, Settings rows.
-- [ ] Gen-1 Keymap / Advanced / Lighting editors: same restyle (not done; gen-1 Performance already has the cards).
+- [x] Gen-1 Keymap / Advanced / Lighting editors restyled (2026-11-20, `dev`), + Highlight groups for gen-1 custom lighting (`KeyAction::usage`).
+- [ ] Windows (`dev`): original A75 Keymap (knob editor), Advanced (Add pair flow, RDT sliders), Lighting (Highlight buttons paint the right keys on the keyboard); drag-select on Performance, also Ctrl+drag.
 - [ ] Optional: load the user's theme JSON directly instead of the built-in Black-Plumb copy.
 - [x] White and Colour-blind themes (2026-11-14, `dev`; demo-tested on every gen-2 page + gen-1 Performance / Advanced).
 - [x] Dark + Colour-blind Light themes, Settings order (Black-Plumb last), 8 OFL fonts with a Font picker (2026-11-14, `dev`; demo-tested every font on Performance / Advanced editor / Settings at 1180 and Custom lighting at 960, every theme on Performance or Keymap).
