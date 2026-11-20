@@ -518,16 +518,22 @@ impl App {
 
     /// Lighting tab (gen-1). The keyboard can't report its lighting, so this
     /// shows what Kraken last sent; every change goes out straight away.
+    /// Effect card (Lighting page): effect, brightness, speed, colour.
     fn lighting_tab(&mut self, ui: &mut egui::Ui) {
         let before = self.light.clone();
-        if !self.light.sent {
-            theme::help(ui, "The keyboard can't report its current lighting; this shows Kraken's defaults until you pick something.");
-            ui.add_space(4.0);
-        }
+        theme::section(ui, "Effect");
+        theme::help(
+            ui,
+            if self.light.sent {
+                "Lighting belongs to the current profile."
+            } else {
+                "The keyboard can't report its current lighting; this shows Kraken's defaults until you pick something."
+            },
+        );
         if self.flags.turbo {
-            ui.colored_label(pal().unsaved, "Turbo mode is on: the keyboard keeps lighting static until Turbo is off.");
+            theme::note(ui, "Turbo mode is on: the keyboard keeps lighting static until Turbo is off.");
         }
-        ui.label("Effect");
+        ui.separator();
         ui.horizontal_wrapped(|ui| {
             if ui.add(egui::Button::new("Custom (per key)").selected(self.light.custom).min_size(Vec2::new(110.0, 26.0))).clicked() {
                 self.light.custom = true;
@@ -545,23 +551,23 @@ impl App {
         });
         let fx = if self.light.custom { None } else { led::effect_by_code(self.light.effect) };
         let off = fx.is_some_and(|e| e.code == led::OFF);
+        if self.light.custom {
+            theme::help(ui, "Custom: every key shows the colour painted on it in Custom colours above.");
+        }
         ui.add_space(6.0);
         if !off {
-            ui.spacing_mut().slider_width = 260.0;
-            ui.horizontal(|ui| {
-                ui.add_sized([120.0, 18.0], egui::Label::new("Brightness"));
+            ui.spacing_mut().slider_width = theme::setting_slider_width(ui);
+            theme::setting(ui, "Brightness", "How bright the lights are.", |ui| {
                 ui.add(egui::Slider::new(&mut self.light.bright, 0..=led::MAX_LEVEL));
             });
             if !self.light.custom {
-                ui.horizontal(|ui| {
-                    ui.add_sized([120.0, 18.0], egui::Label::new("Speed"));
+                theme::setting(ui, "Speed", "How fast the effect moves.", |ui| {
                     ui.add(egui::Slider::new(&mut self.light.speed, 0..=led::MAX_LEVEL));
                 });
             }
         }
         if let Some(e) = fx.filter(|e| e.preset || e.colourful) {
-            ui.horizontal_wrapped(|ui| {
-                ui.add_sized([120.0, 18.0], egui::Label::new("Colour"));
+            theme::setting(ui, "Colour", "Colour of the effect.", |ui| {
                 if e.colourful && ui.add(egui::Button::new("Colourful").selected(self.light.colour == led::COLOURFUL)).clicked() {
                     self.light.colour = led::COLOURFUL;
                 }
@@ -579,12 +585,6 @@ impl App {
                 }
             });
         }
-        if self.light.custom {
-            ui.separator();
-            self.light_custom_tools(ui);
-        }
-        ui.add_space(4.0);
-        theme::help(ui, "Lighting is sent to the keyboard straight away.");
         if self.light != before {
             let held = ui.input(|i| i.pointer.primary_down());
             self.light_due = Some(Instant::now() + if held { Duration::from_millis(150) } else { Duration::ZERO });
@@ -632,7 +632,7 @@ impl App {
         self.persist();
     }
 
-    /// Custom light: brush, fill, undo and generated patterns.
+    /// Custom colours card: brush, fill, undo, highlight groups and generated patterns.
     fn light_custom_tools(&mut self, ui: &mut egui::Ui) {
         const SWATCHES: [[u8; 3]; 9] = [
             [255, 0, 0],
@@ -645,19 +645,23 @@ impl App {
             [255, 255, 255],
             [0, 0, 0],
         ];
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Fill all keys").clicked() {
-                let all = vec![Some(self.light_paint); self.layout.len()];
-                self.set_light_keys(&all);
-            }
+        // Fill / Undo in the title row: colour picker popups open below their
+        // buttons and must not cover them.
+        theme::section_with(ui, "Custom colours", |ui| {
             if ui.add_enabled(!self.light_undo.is_empty(), egui::Button::new("Undo")).clicked() {
                 if let Some(prev) = self.light_undo.pop() {
                     self.light.keys = prev;
                     self.light_due = Some(Instant::now());
                 }
             }
-            ui.separator();
-            ui.label("Brush");
+            if ui.button("Fill all keys").on_hover_text("Paint every key with the brush colour").clicked() {
+                let all = vec![Some(self.light_paint); self.layout.len()];
+                self.set_light_keys(&all);
+            }
+        });
+        theme::help(ui, "Click or drag across keys to paint, right-click a key to pick its colour. Undo steps back one change.");
+        ui.separator();
+        theme::setting(ui, "Brush", "The colour you paint with.", |ui| {
             ui.color_edit_button_srgb(&mut self.light_paint);
             for c in SWATCHES {
                 let (r, p) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
@@ -669,34 +673,52 @@ impl App {
                 }
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Pattern");
-            egui::ComboBox::from_id_salt("g1pattern_dir").selected_text(self.light_dir.label()).show_ui(ui, |ui| {
-                for d in pattern::Direction::ALL {
-                    ui.selectable_value(&mut self.light_dir, d, d.label());
+        theme::setting(ui, "Highlight", "Paints a group of keys with the brush colour.", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for g in pattern::Group::ALL {
+                    if ui.button(g.label()).clicked() {
+                        // Groups go by what the key sends in the factory layout.
+                        let per_key: Vec<_> = self
+                            .layout
+                            .iter()
+                            .map(|k| self.factory.get(Layer::Default, k.slot as usize).usage().is_some_and(|u| g.contains(u)).then_some(self.light_paint))
+                            .collect();
+                        self.set_light_keys(&per_key);
+                    }
                 }
             });
-            let centres: Vec<[f32; 2]> = self.layout.iter().map(|k| [k.x + k.w / 2.0, k.y + k.h / 2.0]).collect();
-            let mut generated = None;
-            if ui.button("Gradient").on_hover_text("Brush colour to the second colour").clicked() {
-                generated = Some(pattern::gradient(&centres, self.light_dir, self.light_paint, self.light_paint2));
-            }
-            ui.color_edit_button_srgb(&mut self.light_paint2).on_hover_text("Second colour (gradient, stripes, checker)");
-            if ui.button("Stripes").clicked() {
-                generated = Some(pattern::stripes(&centres, self.light_dir, self.light_paint, self.light_paint2));
-            }
-            if ui.button("Checker").clicked() {
-                generated = Some(pattern::checker(&centres, self.light_paint, self.light_paint2));
-            }
-            ui.separator();
-            if ui.button("Rainbow").clicked() {
-                generated = Some(pattern::rainbow(&centres, self.light_dir, 5.0 / 6.0, 0.0));
-            }
-            if ui.button("Random").clicked() {
-                let seed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
-                generated = Some(pattern::random(centres.len(), seed));
-            }
-            ui.separator();
+        });
+        let centres: Vec<[f32; 2]> = self.layout.iter().map(|k| [k.x + k.w / 2.0, k.y + k.h / 2.0]).collect();
+        let mut generated = None;
+        theme::setting(ui, "Second colour", "Gradient, Stripes and Checker use the brush and this colour.", |ui| {
+            ui.color_edit_button_srgb(&mut self.light_paint2);
+        });
+        theme::setting(ui, "Pattern", "Repaints every key at once, along the direction picked here.", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                egui::ComboBox::from_id_salt("g1pattern_dir").selected_text(self.light_dir.label()).show_ui(ui, |ui| {
+                    for d in pattern::Direction::ALL {
+                        ui.selectable_value(&mut self.light_dir, d, d.label());
+                    }
+                });
+                if ui.button("Gradient").on_hover_text("Brush colour to the second colour").clicked() {
+                    generated = Some(pattern::gradient(&centres, self.light_dir, self.light_paint, self.light_paint2));
+                }
+                if ui.button("Stripes").on_hover_text("Brush / second colour: rows, columns, diagonals or rings").clicked() {
+                    generated = Some(pattern::stripes(&centres, self.light_dir, self.light_paint, self.light_paint2));
+                }
+                if ui.button("Checker").on_hover_text("Brush / second colour checkerboard").clicked() {
+                    generated = Some(pattern::checker(&centres, self.light_paint, self.light_paint2));
+                }
+                if ui.button("Rainbow").clicked() {
+                    generated = Some(pattern::rainbow(&centres, self.light_dir, 5.0 / 6.0, 0.0));
+                }
+                if ui.button("Random").clicked() {
+                    let seed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
+                    generated = Some(pattern::random(centres.len(), seed));
+                }
+            });
+        });
+        theme::setting(ui, "Palette", "Three-colour blend along the pattern direction.", |ui| {
             let name = |i: usize| pattern::PRESETS.get(i).map_or("?", |p| p.0);
             egui::ComboBox::from_id_salt("g1palette").selected_text(name(self.light_palette)).show_ui(ui, |ui| {
                 for i in 0..pattern::PRESETS.len() {
@@ -708,12 +730,11 @@ impl App {
                     generated = Some(pattern::palette(&centres, self.light_dir, stops));
                 }
             }
-            if let Some(colors) = generated {
-                let per_key: Vec<_> = colors.into_iter().map(Some).collect();
-                self.set_light_keys(&per_key);
-            }
         });
-        theme::help(ui, "Click or drag across keys to paint, right-click a key to pick its colour. Undo steps back one change.");
+        if let Some(colors) = generated {
+            let per_key: Vec<_> = colors.into_iter().map(Some).collect();
+            self.set_light_keys(&per_key);
+        }
     }
 
     fn push_light_undo(&mut self, keys: Vec<[u8; 3]>) {
@@ -961,7 +982,10 @@ impl App {
     fn pair_mode_picker(&mut self, ui: &mut egui::Ui) {
         let before = self.pair_mode();
         let mut mode = before;
-        theme::setting(ui, "Key pairs", "Both modes need Rapid Trigger and turn Turbo off.", |ui| {
+        theme::section(ui, "Key pairs");
+        theme::help(ui, "Two keys that work together. The keyboard runs one kind at a time.");
+        ui.separator();
+        theme::setting(ui, "Mode", "Both modes need Rapid Trigger and turn Turbo off.", |ui| {
             ui.selectable_value(&mut mode, PairMode::Off, "Off");
             ui.selectable_value(&mut mode, PairMode::LastWin, "Last Win")
                 .on_hover_text("When both keys of a pair are held, the last one pressed wins.");
@@ -1427,43 +1451,55 @@ impl App {
             self.knob_editor(ui, ev);
             return;
         }
-        ui.horizontal(|ui| {
-            ui.label("Layer:");
+        let layer = self.layer.name();
+        theme::setting(ui, "Layer", "The keymap can't be read from the keyboard; Save writes all three layers exactly as shown here.", |ui| {
             for l in Layer::ALL {
                 ui.selectable_value(&mut self.layer, l, l.name());
             }
             ui.separator();
-            if ui.button(format!("Reset {} layer to factory", self.layer.name())).clicked() {
+            let reset = ui.button("Reset to factory").on_hover_text(format!("Puts every key on the {layer} layer back to the factory layout."));
+            if reset.clicked() {
                 self.keymap.layers[self.layer as usize] = self.factory.layers[self.layer as usize];
                 self.keymap_dirty = true;
             }
         });
-        theme::help(ui, "The keymap can't be read from the keyboard; Save writes all three layers exactly as shown here.");
+        if self.knob_supported() {
+            theme::setting(ui, "Knob", "Six actions, the same on every layer. Or click the knob on the keyboard.", |ui| {
+                if ui.button("Edit knob actions").clicked() {
+                    self.knob_event = Some(KnobEvent::RotateRight);
+                    self.selected.clear();
+                }
+                let changed = self.knob.iter().filter(|a| a.is_some()).count();
+                if changed > 0 {
+                    ui.label(theme::hint(&format!("{changed} changed")));
+                }
+            });
+        }
         ui.separator();
         let Some(&slot) = self.selected.iter().next() else {
-            theme::help(ui, "Click a key on the keyboard, then pick what it should send. Click the knob to set what it does.");
+            theme::section(ui, "Selected key");
+            theme::help(ui, "Click a key on the keyboard, then pick what it should send.");
             return;
         };
         let s = slot as usize;
         let factory = self.factory.get(self.layer, s);
         let current = self.keymap.get(self.layer, s);
         let name = self.key_name(slot);
-        ui.horizontal(|ui| {
-            ui.strong(format!("{name} · {} layer", self.layer.name()));
-            ui.label(format!(
-                "sends: {}   (factory: {})",
-                none_dash(catalog::label(current)),
-                none_dash(catalog::label(factory))
-            ));
-            if ui.add_enabled(current != factory, egui::Button::new("Restore")).clicked() {
-                self.keymap.set(self.layer, s, factory);
-                self.keymap_dirty = true;
-            }
-            if ui.add_enabled(!current.is_none(), egui::Button::new("Clear")).clicked() {
+        theme::section_with(ui, &format!("{name} · {} layer", self.layer.name()), |ui| {
+            if ui.add_enabled(!current.is_none(), egui::Button::new("Clear")).on_hover_text("Sends nothing").clicked() {
                 self.keymap.set(self.layer, s, KeyAction::NONE);
                 self.keymap_dirty = true;
             }
+            if ui.add_enabled(current != factory, egui::Button::new("Restore")).on_hover_text("Back to the factory action").clicked() {
+                self.keymap.set(self.layer, s, factory);
+                self.keymap_dirty = true;
+            }
         });
+        theme::help(
+            ui,
+            format!("Sends {}. Factory: {}. Pick a new action below.", none_dash(catalog::label(current)), none_dash(catalog::label(factory))),
+        );
+        ui.add_space(4.0);
         // The page scrolls; no inner scroll area, so the keyboard keeps its size.
         ui.scope(|ui| {
             for cat in CATEGORIES {
@@ -1487,31 +1523,40 @@ impl App {
             theme::help(ui, "Knob remapping needs keyboard firmware 0.063 or newer.");
             return;
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.strong("Knob");
-            for e in KnobEvent::ALL {
-                let mapped = self.knob[e.index()].is_some();
-                let text = if mapped { format!("{} •", e.name()) } else { e.name().to_string() };
-                if ui.selectable_label(e == ev, text).clicked() {
-                    self.knob_event = Some(e);
-                }
+        let any = self.knob.iter().any(Option::is_some);
+        theme::section_with(ui, "Knob", |ui| {
+            if ui.button("Back to keys").clicked() {
+                self.knob_event = None;
             }
-        });
-        let i = ev.index();
-        let current = self.knob[i];
-        ui.horizontal(|ui| {
-            ui.label(format!("{}: {}", ev.name(), current.map_or("knob's own action".to_string(), catalog::label)));
-            if ui.add_enabled(current.is_some(), egui::Button::new("Use knob's own action")).clicked() {
-                self.knob[i] = None;
-                self.knob_dirty = true;
-            }
-            if ui.add_enabled(self.knob.iter().any(Option::is_some), egui::Button::new("Reset all knob actions")).clicked() {
+            if ui.add_enabled(any, egui::Button::new("Reset all")).on_hover_text("Every knob action back to the knob's own").clicked() {
                 self.knob = [None; 6];
                 self.knob_dirty = true;
             }
         });
-        theme::help(ui, "The knob works the same on every layer. It can't be read from the keyboard; Save writes all six knob actions as shown here. Click a key to go back to the keys.");
+        theme::help(ui, "The knob works the same on every layer. It can't be read from the keyboard; Save writes all six knob actions as shown here.");
         ui.separator();
+        theme::setting(ui, "Action", "A dot marks actions changed from the knob's own.", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for e in KnobEvent::ALL {
+                    let mapped = self.knob[e.index()].is_some();
+                    let text = if mapped { format!("{} •", e.name()) } else { e.name().to_string() };
+                    if ui.selectable_label(e == ev, text).clicked() {
+                        self.knob_event = Some(e);
+                    }
+                }
+            });
+        });
+        let i = ev.index();
+        let current = self.knob[i];
+        ui.separator();
+        theme::section_with(ui, ev.name(), |ui| {
+            if ui.add_enabled(current.is_some(), egui::Button::new("Use knob's own action")).clicked() {
+                self.knob[i] = None;
+                self.knob_dirty = true;
+            }
+        });
+        theme::help(ui, format!("Sends {}. Pick a new action below.", current.map_or("the knob's own action".to_string(), catalog::label)));
+        ui.add_space(4.0);
         ui.scope(|ui| {
             for cat in CATEGORIES {
                 egui::CollapsingHeader::new(cat.name).id_salt(("knob", cat.name)).default_open(true).show(ui, |ui| {
@@ -1529,92 +1574,94 @@ impl App {
         });
     }
 
+    /// Pairs of the chosen mode (Advanced keys page, second card).
     fn pairs_editor(&mut self, ui: &mut egui::Ui) {
         let mode = self.pair_mode();
         let (title, doc, count, max) = match mode {
-            PairMode::Off => {
-                ui.label("Choose Last Win or RDT above to edit pairs.");
-                theme::help(ui, "Both need Rapid Trigger and can't be combined with Turbo.");
-                return;
-            }
+            PairMode::Off => return,
             PairMode::LastWin => (
-                "Last Win",
+                "Last Win pairs",
                 "When both keys of a pair are held, the last one pressed wins.",
                 self.lw.len(),
                 rtp::MAX_LW_PAIRS,
             ),
             PairMode::Rdt => (
-                "Release Dual-Trigger",
+                "Release Dual-Trigger pairs",
                 "Releasing the press key triggers the release key.",
                 self.rdt.len(),
                 rtp::MAX_RDT_PAIRS,
             ),
         };
-        ui.horizontal(|ui| {
-            ui.strong(title);
-            ui.label(doc);
+        let picking = self.pick.is_some();
+        theme::section_with(ui, title, |ui| {
+            if ui.add_enabled(count < max && !picking, egui::Button::new("Add pair")).clicked() {
+                self.pick = Some((mode, None));
+            }
         });
-        ui.horizontal(|ui| match self.pick {
-            Some((_, first)) => {
-                match first {
-                    None => ui.label("Click the first key on the keyboard above."),
-                    Some(a) => ui.label(format!("{} picked — now click the second key.", self.key_name(a))),
+        theme::help(ui, format!("{doc} {count} of {max} pairs used."));
+        if let Some((_, first)) = self.pick {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let text = match first {
+                    None => "Click the first key on the keyboard above.".to_string(),
+                    Some(a) if mode == PairMode::Rdt => format!("Press key: {} — now click the release key.", self.key_name(a)),
+                    Some(a) => format!("{} picked — now click the second key.", self.key_name(a)),
                 };
+                theme::note(ui, text);
                 if ui.button("Cancel").clicked() {
                     self.pick = None;
                 }
-            }
-            None => {
-                if ui.add_enabled(count < max, egui::Button::new("Add pair")).clicked() {
-                    self.pick = Some((mode, None));
-                }
-                theme::help(ui, format!("{count}/{max} pairs"));
-            }
-        });
+            });
+        }
         ui.separator();
         if count == 0 {
-            ui.label("No pairs yet.");
+            theme::help(ui, "No pairs yet. Add pair, then click two keys.");
             return;
         }
         let mut remove = None;
         let layout = &self.layout;
         let name = |s: u8| layout.iter().find(|k| k.slot == s).map(|k| k.label).unwrap_or("?");
-        ui.scope(|ui| match mode {
+        let tag = |t: String| egui::RichText::new(t).color(pal().key_tag);
+        match mode {
             PairMode::LastWin => {
-                for (i, &(a, b)) in self.lw.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(format!("LW{}", i + 1)).color(pal().key_tag));
-                        ui.strong(format!("{} + {}", name(a), name(b)));
+                egui::Grid::new("lw_pairs").num_columns(3).spacing([14.0, 6.0]).striped(true).show(ui, |ui| {
+                    for (i, &(a, b)) in self.lw.iter().enumerate() {
+                        ui.label(tag(format!("LW{}", i + 1)));
+                        ui.label(theme::strong(format!("{} + {}", name(a), name(b))));
                         if ui.small_button("Remove").clicked() {
                             remove = Some(i);
                         }
-                    });
-                }
+                        ui.end_row();
+                    }
+                });
             }
             PairMode::Rdt => {
-                ui.spacing_mut().slider_width = 220.0;
-                for (i, p) in self.rdt.iter_mut().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(format!("R{}", i + 1)).color(pal().key_tag));
-                        ui.strong(format!("press {} -> release {}", name(p.main), name(p.trigger)));
+                ui.spacing_mut().slider_width = 180.0;
+                egui::Grid::new("rdt_pairs").num_columns(5).spacing([14.0, 8.0]).striped(true).show(ui, |ui| {
+                    ui.label("");
+                    ui.label(theme::hint("Press → release key"));
+                    ui.label(theme::hint("Trigger point"));
+                    ui.label(theme::hint("Reset point"));
+                    ui.label("");
+                    ui.end_row();
+                    for (i, p) in self.rdt.iter_mut().enumerate() {
+                        ui.label(tag(format!("R{}", i + 1)));
+                        ui.label(theme::strong(format!("{} → {}", name(p.main), name(p.trigger))));
+                        let (lo, hi) = RdtPair::ACTIVE_RANGE;
+                        ui.add(egui::Slider::new(&mut p.active_mm, lo..=hi).step_by(0.01).fixed_decimals(2).suffix(" mm"))
+                            .on_hover_text("How far the press key goes down before the release key can trigger.");
+                        let (lo, hi) = RdtPair::RESET_RANGE;
+                        ui.add(egui::Slider::new(&mut p.reset_mm, lo..=hi).step_by(0.01).fixed_decimals(2).suffix(" mm"))
+                            .on_hover_text("How far the press key rises before the pair resets.");
                         if ui.small_button("Remove").clicked() {
                             remove = Some(i);
                         }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(24.0);
-                        let (lo, hi) = RdtPair::ACTIVE_RANGE;
-                        ui.add_sized([110.0, 18.0], egui::Label::new("Trigger"));
-                        ui.add(egui::Slider::new(&mut p.active_mm, lo..=hi).step_by(0.01).fixed_decimals(2).suffix(" mm"));
-                        let (lo, hi) = RdtPair::RESET_RANGE;
-                        ui.add_sized([80.0, 18.0], egui::Label::new("Reset"));
-                        ui.add(egui::Slider::new(&mut p.reset_mm, lo..=hi).step_by(0.01).fixed_decimals(2).suffix(" mm"));
-                    });
-                    ui.add_space(4.0);
-                }
+                        ui.end_row();
+                    }
+                });
             }
             PairMode::Off => {}
-        });
+        }
         if let Some(i) = remove {
             match mode {
                 PairMode::LastWin => {
@@ -2011,12 +2058,18 @@ impl App {
         match self.tab {
             Tab::Performance => self.performance_editor(ui),
             Tab::Keymap => theme::card(ui, |ui| self.remap_editor(ui)),
-            Tab::Advanced => theme::card(ui, |ui| {
-                self.pair_mode_picker(ui);
-                ui.separator();
-                self.pairs_editor(ui);
-            }),
-            Tab::Lighting => theme::card(ui, |ui| self.lighting_tab(ui)),
+            Tab::Advanced => {
+                theme::card(ui, |ui| self.pair_mode_picker(ui));
+                if self.pair_mode() != PairMode::Off {
+                    theme::card(ui, |ui| self.pairs_editor(ui));
+                }
+            }
+            Tab::Lighting => {
+                if self.light.custom {
+                    theme::card(ui, |ui| self.light_custom_tools(ui));
+                }
+                theme::card(ui, |ui| self.lighting_tab(ui));
+            }
             Tab::Profiles | Tab::Settings => {}
         }
     }

@@ -59,6 +59,19 @@ impl KeyAction {
         self.cmd == 0
     }
 
+    /// HID keyboard usage this action sends, for grouping keys (lighting
+    /// highlight groups): plain keys as is, a single-modifier mask as
+    /// 0xE0..=0xE7, Fn as 255 and Fn2 as 254 (the gen-2 layout's codes).
+    pub fn usage(&self) -> Option<u16> {
+        match (self.cmd, self.kind) {
+            (cmd::KEY, 0) if self.code != 0 => Some(u16::from(self.code)),
+            (cmd::KEY, 1) if self.code.count_ones() == 1 => Some(0xE0 + self.code.trailing_zeros() as u16),
+            (cmd::FN, _) => Some(255),
+            (cmd::FN2, _) => Some(254),
+            _ => None,
+        }
+    }
+
     /// 6-byte wire entry for `slot`.
     pub fn encode(&self, slot: u8) -> [u8; 6] {
         if self.cmd == 0 {
@@ -186,5 +199,34 @@ mod layers_serde {
             out[i].copy_from_slice(&layer);
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usage_of_actions() {
+        assert_eq!(KeyAction::hid(0x04).usage(), Some(0x04)); // A
+        assert_eq!(KeyAction::modifier(0x01).usage(), Some(0xE0)); // L Ctrl
+        assert_eq!(KeyAction::modifier(0x40).usage(), Some(0xE6)); // R Alt
+        assert_eq!(KeyAction::modifier(0x03).usage(), None); // two modifiers
+        assert_eq!(KeyAction::new(cmd::FN, 3, 0).usage(), Some(255));
+        assert_eq!(KeyAction::new(cmd::FN2, 3, 0).usage(), Some(254));
+        assert_eq!(KeyAction::new(cmd::DEVICE, 2, 5).usage(), None);
+        assert_eq!(KeyAction::NONE.usage(), None);
+    }
+
+    /// Every key of the original A75's factory Default layer that the
+    /// highlight groups name resolves to a usage (W A S D, arrows, F1-F12,
+    /// 1-0, Ctrl / Shift / Alt / Win and Fn).
+    #[test]
+    fn factory_default_layer_has_usages() {
+        let f = Keymap::factory(Model::A75Master);
+        let usages: Vec<u16> = (0..SLOTS).filter_map(|s| f.get(Layer::Default, s).usage()).collect();
+        for u in [0x1A, 0x04, 0x16, 0x07, 0x4F, 0x50, 0x51, 0x52, 0x3A, 0x45, 0x1E, 0x27, 0xE0, 0xE1, 0xE2, 0xE3, 255] {
+            assert!(usages.contains(&u), "usage {u:#x} missing");
+        }
     }
 }
