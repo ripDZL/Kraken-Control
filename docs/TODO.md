@@ -21,6 +21,8 @@
 
 - [x] v0.8.2 portable package: built on Windows, tester ran the zip on another PC (2026-11-08); release zips now built by CI. Not yet confirmed: writes only to `data\`.
 
+- [ ] `dev` 2026-12-06: live key depth on at first start without touching the switch (both boards); turning it off survives a restart. Gen-2: log shows `live key depth on` when Performance opens.
+
 - [x] UI overhaul phase 1 (v0.10–v0.11). Remaining items: see "UI overhaul" below.
 
 ## P1

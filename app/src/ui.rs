@@ -132,8 +132,9 @@ impl App {
         let ctx = egui_ctx.clone();
         let dev = device::spawn(move || ctx.request_repaint());
         let demo_gen2 = std::env::args().any(|a| a == "--demo-gen2");
-        let gen2 = crate::ui2::Gen2Panel::new(egui_ctx.clone(), demo_gen2);
         let store = Store::load();
+        let gen2 = crate::ui2::Gen2Panel::new(egui_ctx.clone(), demo_gen2, store.settings.live_depth);
+        let live_depth = store.settings.live_depth;
         // `--theme=` / `--font=` (screenshots) are not saved.
         let theme_id = std::env::args().find_map(|a| a.strip_prefix("--theme=").and_then(ThemeId::from_arg)).unwrap_or(store.settings.theme);
         let font = std::env::args().find_map(|a| a.strip_prefix("--font=").and_then(UiFont::from_arg)).or(store.settings.font);
@@ -202,7 +203,7 @@ impl App {
             backup_pending: None,
             started: Instant::now(),
             mem_logged: None,
-            live_depth: false,
+            live_depth,
             depth: None,
             tracking_sent: false,
         };
@@ -1344,6 +1345,7 @@ impl App {
 
     fn live_depth_switch(&mut self, ui: &mut egui::Ui) {
         let turbo = self.turbo_on_keyboard();
+        let was = self.live_depth;
         ui.add_enabled_ui(!turbo, |ui| {
             theme::switch_row(
                 ui,
@@ -1354,6 +1356,19 @@ impl App {
         });
         if turbo {
             theme::help(ui, "Live key depth needs Turbo off (saved to the keyboard).");
+        }
+        if self.live_depth != was {
+            self.save_live_depth(self.live_depth);
+        }
+    }
+
+    /// Remembers "Show live key depth" for the next start (both boards). Not in demo mode.
+    fn save_live_depth(&mut self, on: bool) {
+        self.live_depth = on;
+        self.gen2.set_live_depth(on);
+        if !self.demo && !self.gen2.is_demo() && self.store.settings.live_depth != on {
+            self.store.settings.live_depth = on;
+            self.persist();
         }
     }
 
@@ -2107,6 +2122,7 @@ impl App {
             theme::page_header(ui, page.title(), blurb);
         }
         let mut names_changed = false;
+        let depth_was = self.gen2.live_depth();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             names_changed = self.gen2.body(ui, &mut self.store.macro_names);
             if page == Tab::Profiles {
@@ -2120,6 +2136,9 @@ impl App {
         });
         if names_changed {
             self.persist();
+        }
+        if self.gen2.live_depth() != depth_was {
+            self.save_live_depth(self.gen2.live_depth());
         }
     }
 }

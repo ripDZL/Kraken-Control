@@ -6,6 +6,7 @@ Notable changes to Kraken Control. Versions follow [Semantic Versioning](https:/
 
 - **Per-app profiles on the 2025 A75 Ultra:** the tray agent now switches the 2025 board's profiles when an app comes to the front, as it does for the original A75. Rules are on the Profiles page, the tray agent and Start with Windows in Settings.
 - **Drag to select:** on the Performance page, drag a box across the keyboard to select every key it touches; hold Ctrl or Shift to add to the selection.
+- **Live key depth stays on:** Performance › Show live key depth is now on by default and remembered between starts (both boards), like the official driver's Performance tab. Before, it was off at every start, so pressed keys showed no depth until it was turned on again.
 - **Cleaner pages (original A75):** Keymap, Advanced keys and Lighting use the same labelled rows and cards as the 2025 board. Lighting gets highlight groups (WASD, arrows, F-keys, numbers, modifiers), and the knob editor has its own section.
 
 ## [0.13.1] - 2026-11-14

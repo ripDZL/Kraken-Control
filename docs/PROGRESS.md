@@ -201,3 +201,8 @@
 - Drag-select: `theme::marquee` / `paint_marquee`; keyboard painter senses click_and_drag on Performance only (keys stay click-only, so a moved press becomes the plate's drag); preview while dragging, replace or (Ctrl/Shift) add on release. Tested in Xvfb with XTest drags on both boards.
 - Tray agent: `device2::one_shot_profile` (read profile, `select_profile`, read back) and `agent::profiles` (gen-1 first, gen-2 on NotFound); menu / tooltip say "profile". Gen-2 Profiles page shows the per-app card, Settings the tray card (`per_app` uses 4 profiles on gen-2). `check-win` clippy clean; hardware untested.
 - Screenshot helper (`/home/claude/tools/shot.py`, not in repo): `--drag=` / `--hold=` / `--ctrl`.
+
+## 2026-12-06 (branch `dev`)
+- User: pressed keys show no depth "like before". Diagnosis: no code regression (live-depth device / overlay code unchanged since 7d577ba; demo `--live-depth` renders on both boards). Cause: the switch was never saved (off at every start) and moved from the top of gen-2 Performance into the Whole keyboard card (a8ea732).
+- Fix: `store::Settings::live_depth` (serde default true, manual `Default`), test `live_depth_defaults_on`. Gen-1 reads it at start, `save_live_depth` persists on switch change and mirrors to gen-2 (`Gen2Panel::new(.., live_depth)`, `live_depth()` / `set_live_depth()` / `is_demo()`); demo modes neither read nor save it (`--live-depth` still forces on). Gen-1 `TrackingStopped` turns it off for the session only.
+

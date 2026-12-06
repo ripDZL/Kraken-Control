@@ -37,7 +37,7 @@ impl Profile {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub log_packets: bool,
@@ -50,6 +50,20 @@ pub struct Settings {
     /// How the window is drawn (takes effect at the next start).
     #[serde(default)]
     pub renderer: Renderer,
+    /// "Show live key depth" on the Performance page (both boards). On unless
+    /// turned off, like the official driver's Performance tab.
+    #[serde(default = "yes")]
+    pub live_depth: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { log_packets: false, theme: Default::default(), font: None, renderer: Renderer::default(), live_depth: true }
+    }
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +369,17 @@ mod tests {
         assert!(set_macro_name(&mut list, "A75 Ultra (2025)", 0, 3, " "));
         assert!(list.is_empty());
         assert!(!set_macro_name(&mut list, "A75 Ultra (2025)", 0, 3, ""));
+    }
+
+    #[test]
+    fn live_depth_defaults_on() {
+        assert!(Settings::default().live_depth);
+        // Settings saved before the option existed.
+        let old: Settings = serde_json::from_str(r#"{"log_packets":false,"theme":"DarkGrey"}"#).unwrap();
+        assert!(old.live_depth);
+        let off: Settings = serde_json::from_str(r#"{"live_depth":false}"#).unwrap();
+        assert!(!off.live_depth);
+        assert!(Store::default().settings.live_depth);
     }
 
     #[test]

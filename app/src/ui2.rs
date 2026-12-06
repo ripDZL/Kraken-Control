@@ -200,7 +200,8 @@ const LIGHTING: &[func::Field] = &[
 ];
 
 impl Gen2Panel {
-    pub fn new(ctx: egui::Context, demo: bool) -> Self {
+    /// `live_depth`: the saved "Show live key depth" (demo mode starts with it off unless `--live-depth`).
+    pub fn new(ctx: egui::Context, demo: bool, live_depth: bool) -> Self {
         let dev = device2::spawn(move || ctx.request_repaint());
         let mut p = Self {
             dev,
@@ -229,7 +230,7 @@ impl Gen2Panel {
             led_pending: None,
             led_next: Instant::now(),
             led_off: false,
-            live_depth: std::env::args().any(|a| a == "--live-depth"),
+            live_depth: std::env::args().any(|a| a == "--live-depth") || (live_depth && !demo),
             depth_sent: false,
             depth: vec![0.0; gen2::KEYS],
             body_at: Instant::now(),
@@ -540,6 +541,18 @@ impl Gen2Panel {
         let t = (now.duration_since(self.leds_at).as_secs_f32() / self.led_period.as_secs_f32()).clamp(0.0, 1.0);
         let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
         Some([mix(old[0], new[0]), mix(old[1], new[1]), mix(old[2], new[2])])
+    }
+
+    pub fn live_depth(&self) -> bool {
+        self.live_depth
+    }
+
+    pub fn set_live_depth(&mut self, on: bool) {
+        self.live_depth = on;
+    }
+
+    pub fn is_demo(&self) -> bool {
+        self.demo
     }
 
     /// Starts or stops live key depth on the worker to match the page. The gen-2
