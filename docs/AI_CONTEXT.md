@@ -26,6 +26,7 @@
 ## Constraints
 - Never flash firmware. Never copy official bundle code (facts/data only).
 - Only A75 Master/Ultra supported; other models must stay read-only/unsupported until their tables are extracted.
+- Gen-2 boards come from `gen2::BOARDS` (official device table): A75 Ultra (2025) tested; A75 Pro (2025), A75 Master (2025), X60 Future, X60 HE added 2026-12-08 from the bundle, untested (`tested: false` shows a dismissible note). Board names are keys for backups, presets and macro names: never rename.
 - Website: `site/` (static HTML/CSS/JS, self-hosted OFL fonts) -> `.github/workflows/pages.yml` (copies docs/screenshots, social preview, icon into img/) -> https://ripdzl.github.io/Kraken-Control/ (Pages source: GitHub Actions). Download links resolve the latest release zip via the GitHub API at runtime.
 - Releases: push tag `v<Cargo version>` -> `.github/workflows/release.yml` (windows-latest: tests, `package.ps1`, SHA-256) -> DRAFT release with zip + .sha256; notes from `.github/release-notes.md` with "What's new" = the version's CHANGELOG.md section (`.github/scripts/release_notes.py`; fails without a section, warns if undated), then Publish. Tag must equal Cargo.toml version. CI (`ci.yml`, pushes to `main` / `dev` + PRs) runs `release_notes.py --check` for the Cargo version.
 - Tester package: `packaging\package.cmd` -> `dist\KrakenControl-<ver>-portable.zip` (static CRT build in `target\portable`, `portable` marker, README-TESTERS.txt). `/dist` gitignored.

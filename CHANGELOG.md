@@ -4,6 +4,7 @@ Notable changes to Kraken Control. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- **More 2025 boards (experimental):** A75 Pro (2025), A75 Master (2025), X60 Future and X60 HE are detected and get their own key layout from the official driver (the X60's 64 keys, F13 on the A75 Master). Knob remapping on the A75 Pro (press = Mute), as in the official driver. Not tested on these keyboards yet: a note says so until dismissed; please send a log if something is off. Side and logo lights on the X60 Future are not supported.
 - **Per-app profiles on the 2025 A75 Ultra:** the tray agent now switches the 2025 board's profiles when an app comes to the front, as it does for the original A75. Rules are on the Profiles page, the tray agent and Start with Windows in Settings.
 - **Drag to select:** on the Performance page, drag a box across the keyboard to select every key it touches; hold Ctrl or Shift to add to the selection.
 - **Live key depth stays on:** Performance › Show live key depth is now on by default and remembered between starts (both boards), like the official driver's Performance tab. Before, it was off at every start, so pressed keys showed no depth until it was turned on again.

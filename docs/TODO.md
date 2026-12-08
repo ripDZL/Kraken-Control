@@ -52,7 +52,9 @@
 - [ ] Gen-2 animated custom lighting: Animated host effects only if bundle has a RAM-only live RGB command (search `gen2-bundle` for music/screen-sync); repeated 0B writes may wear storage (unknown if 0B is flash). Bundle folder access was blocked this session.
 - [x] Tray agent per-app switching for gen-2 profiles (cmd 0E) (2026-11-20, `dev`; compiles for Windows, hardware untested).
 - [ ] Hardware (2025 A75 Ultra, `dev`): tray menu lists Profile 1-4 with the current one ticked; picking one switches; a rule switches when its app comes to the front (log `agent: <exe> -> profile N`); with the UI open, the UI follows the switch (log `gen2: profile changed to N`) and no "keyboard busy" errors.
-- [ ] Other gen-2 boards (FB5C A75 Pro, FB5E A75 Master gen-2 / layout K75M, X60) — need layouts from bundle.
+- [x] Other gen-2 boards (2026-12-08, `dev`): FB5C A75 Pro (2025), FB5E A75 Master (2025, K75M), FB50 X60 Future, FB42 X60 HE (K65) from the bundle's device table + layouts; demo `--g2board=pro|master|x60|x60he`. No hardware to test.
+- [ ] Owner of an A75 Pro / A75 Master (2025) / X60: connect, every key in the right place (no "keys could not be matched" note), save travel, remap, lighting, knob on the A75 Pro (fw ≥ 108).
+- [ ] Not done: X60 Future side / logo light (type 102, L15067); FB63 (type 103, unnamed) and FB7B (type 106, K75Air); wireless dongles (AFxx).
 
 ## P2
 - [x] Knob remap (C1 03, 6 events) and live key depth (FD 03 + FD 06) — v0.13, cloud-tested (demo), UNTESTED on hardware.

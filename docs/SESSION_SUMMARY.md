@@ -39,6 +39,9 @@ Current state and handoff. History is in PROGRESS.md.
 ## Handoff (2026-12-06)
 - `dev`: "Show live key depth" saved in settings, on by default (user report: no depth on pressed keys). No live-depth code regression found. Hardware check in TODO P0.
 
+## Handoff (2026-12-08)
+- `dev`: experimental support for A75 Pro (2025), A75 Master (2025), X60 Future, X60 HE (layouts from the official bundle; `gen2::BOARDS`). Nobody has tested them; user owns only the A75 Ultra (2025) and an original A75 Ultra. Bundle folder `Drunk Deer/gen2-bundle` was granted this session.
+
 ## Next
 1. User tests on hardware: gen-1 live key depth (Performance) and knob (Keymap), then the v0.12.0 zip items still open.
 2. Web-driver parity, gen-2 (A75 Ultra 2025): the planned list is DONE on `main` (unreleased): DKS / Rappy Snappy / OKS editors, macros, light direction, live view, import of the official profile export. User reported DKS / RS / OKS / macros OK on hardware in general terms, and Live view working (then sped up, 2026-11-12, untested again); Direction buttons and official import untested. Open check lists: TODO "Web-driver parity". Gen-2 live key depth built 2026-11-13 via the debug bit (func[7] b3), hardware untested. Not applicable: light point (type 102 only), sleep time (not in the bundle).

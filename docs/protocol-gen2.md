@@ -6,9 +6,17 @@ Impl: `crates/dd-proto/src/gen2.rs`, `app/src/device2.rs`, `app/src/ui2.rs`. Dat
 
 ## Devices
 - User board: `USB\VID_19F5&PID_FB3E` "A75Ultra" (3 interfaces). Official table `ea["0x19F5_0xFB3E"]`: type 101, layout `K75`, latest fw 121 (`A75Ultra_CS9AB11334_V121_20260415_1.bin`).
-- Same driver: FB50 X60 Future, FB5E A75 Master (gen-2, layout K75M, type 104), FB5C A75 Pro (type 103), FB42 X60 HE; dongles AFxx (usage page FF00/1) take a different path.
+- Same driver: FB50 X60 Future, FB5E A75 Master (gen-2, layout K75M, type 104), FB5C A75 Pro (type 103), FB42 X60 HE; dongles AFxx (usage page FF00/1) take a different path. Kraken supports these wired boards since 2026-12-08 (untested on hardware), see "Other boards".
 - Gen-1 VID 0x352D boards are redirected to `/drunk/index.html` (old driver).
 - HID filter: wired = usage page 0x0001, usage 0; dongle = 0xFF00 / 1. Devices whose productName matches `/wb/i` are skipped.
+
+## Other boards (re-read 2026-12-08, same bundle, js-beautify 1.15.1 line refs)
+- Device table `ea` (L12136-12259), wired PID (dongle) → type, layout: FB3E (AF12) 101 K75 · FB5C (AF3A) 103 K75, "A75Pro" in the update log · FB63 (AF49) 103 K75, no firmware file, no name · FB5E (AF3C) 104 K75M, "A75M" · FB50 (AF26) 102 K65, "X60 Futrue" · FB42 (AF16) 105 X60P, "X60 HE" · FB7B 106 K75Air, no name. Unknown PIDs fall back to layout K68 (L12300). WebHID filters (L113-180) list the same wired PIDs, usage page 1 / usage 0.
+- Layouts (module map L3-19; chunks `198` K75, `473` K75M, `0` K65, `943` X60P): K75M = K75 with F13 (104) where K75 has Del and Del where K75 has Home; X60P = K65 except one key name (CTRL / LCTRL). K65: 64 keys, 5 rows, one Fn (255), no FN2, no F-keys. All have the same 23-entry lighting effect list.
+- Travel limits (L12399): types 101–106 all max 4.00 mm (400), step 0.01, min 0.09, dead zone max 0.50; other types 3.50. Profile from `getBase` for types 101–106 (L12444).
+- Knob page (L26779-26800): press code 205 on type 101, 226 (Mute) on type 103; left / right Vol- 234 / Vol+ 233. Shown on the remap page only when type 101 with fw ≥ 117 or type 103 with fw ≥ 108 (L26954).
+- Type-specific extras Kraken doesn't have: side / logo light for type 102 (L15067) and 106 (logo effects filtered to value 2, L14522 / L14644); performance presets set RT press / release max 3.40 mm on types other than 101 / 102 (L19859-19861; Kraken has no presets).
+- Kraken: `gen2::BOARDS` (name, type, layout, knob press code + min fw, tested), `gen2::Layout::{K75, K75M, K65}` (X60P uses K65), data in `gen2-a75ultra.json` (`layout_k75m`, `layout_k65`; key names taken from K75 for the same code). Left out: FB63 / FB7B (no product name; FB7B has its own lighting rules) and dongles.
 
 ## Transport
 - `sendReport(0, 64 bytes)` → report ID 0; Windows buffer 65 bytes `[0, payload]`.

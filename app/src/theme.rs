@@ -1117,7 +1117,7 @@ pub fn no_keyboard(ui: &mut Ui) {
         ui.label(RichText::new("Plug in your keyboard").text_style(TextStyle::Heading).color(p.text));
         ui.label(RichText::new("Connect your DrunkDeer keyboard with its USB cable. Kraken Control finds it on its own, no restart needed.").color(p.muted));
         ui.add_space(4.0);
-        ui.label(RichText::new("Works with A75 Master, A75 Ultra (gen 1) and A75 Ultra (2025).").small().color(p.muted));
+        ui.label(RichText::new("Works with A75 Master, A75 Ultra (gen 1) and A75 Ultra (2025). A75 Pro (2025), A75 Master (2025), X60 Future and X60 HE: experimental.").small().color(p.muted));
         ui.add_space(12.0);
         ui.label(strong("Still not showing up?"));
         ui.label(RichText::new("Try another USB port or cable. If it still fails, turn on the detailed log in Settings and send the log with your report.").small().color(p.muted));

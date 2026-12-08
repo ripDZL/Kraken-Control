@@ -101,6 +101,8 @@ pub struct Gen2Panel {
     body_at: Instant,
     /// Knob press / left / right matrix slots.
     knob: [Option<u8>; 3],
+    /// "Not tested on this keyboard" note dismissed (this session).
+    untested_ok: bool,
     /// Knob action selected for remapping (index into `knob`).
     knob_sel: Option<usize>,
     draft: Option<Draft>,
@@ -235,6 +237,7 @@ impl Gen2Panel {
             depth: vec![0.0; gen2::KEYS],
             body_at: Instant::now(),
             knob: [None; 3],
+            untested_ok: false,
             knob_sel: None,
             draft: None,
             tab: Tab::Performance,
@@ -261,7 +264,16 @@ impl Gen2Panel {
     }
 
     fn enter_demo(&mut self) {
-        let layout = gen2::layout_k75();
+        // `--g2board=pro|master|x60|x60he` (screenshots); default A75 Ultra.
+        let pid = match std::env::args().find_map(|a| a.strip_prefix("--g2board=").map(str::to_string)).as_deref() {
+            Some("pro") => 0xFB5C,
+            Some("master") => 0xFB5E,
+            Some("x60") => 0xFB50,
+            Some("x60he") => 0xFB42,
+            _ => 0xFB3E,
+        };
+        let board = gen2::board(pid).expect("demo board");
+        let layout = board.layout.keys();
         let mut factory: Vec<Action> = layout
             .iter()
             .map(|k| match k.code {
@@ -273,8 +285,10 @@ impl Gen2Panel {
             .chain(std::iter::repeat(Action::default()))
             .take(gen2::KEYS)
             .collect();
-        for (i, c) in [(92usize, 205u8), (93, 233), (94, 234)] {
-            factory[i] = Action { kind: gen2::kind::MEDIA, code1: c, code2: 0 };
+        if let Some(k) = &board.knob {
+            for (i, c) in [(92usize, k.press), (93, 233), (94, 234)] {
+                factory[i] = Action { kind: gen2::kind::MEDIA, code1: c, code2: 0 };
+            }
         }
         let mut user0 = factory.clone();
         let (w, s_, caps) = (44usize, 46usize, 58usize); // demo: W/S SOCD, Caps mod-tap (layout order = slot order)
@@ -297,7 +311,7 @@ impl Gen2Panel {
         user0[q] = Action { kind: gen2::kind::DKS, code1: 0, code2: 0 };
         let mut t = Trigger([0xA0, 1, 149, 0, 29, 0, 29, 0]);
         let mut triggers = vec![t; gen2::KEYS];
-        for (i, tr) in triggers.iter_mut().enumerate().take(82) {
+        for (i, tr) in triggers.iter_mut().enumerate().take(layout.len()) {
             tr.set_actuation_mm([1.5, 0.8, 0.3, 2.0, 3.5][i % 5]);
         }
         t.set_actuation_mm(0.2);
@@ -312,7 +326,7 @@ impl Gen2Panel {
         func::set(&mut func, func::LIGHT_SPEED_INV, 2);
         func[14..17].copy_from_slice(&[255, 120, 40]);
         let snap = Snapshot {
-            name: "A75 Ultra (2025)",
+            board,
             fw: "121".into(),
             profile: 0,
             func,
@@ -331,7 +345,7 @@ impl Gen2Panel {
                 m
             },
         };
-        self.connected = Some(snap.name);
+        self.connected = Some(snap.board.name);
         self.apply(snap);
         // `--g2draft=dks|rs|oks|socd|mt|tgl|macro` opens an editor on the Advanced keys page (screenshots).
         self.draft = match std::env::args().find_map(|a| a.strip_prefix("--g2draft=").map(str::to_string)).as_deref() {
@@ -360,6 +374,10 @@ impl Gen2Panel {
     }
 
     fn apply(&mut self, s: Snapshot) {
+        self.layout = s.board.layout.keys();
+        // Selection holds layout indices; another board may have fewer keys.
+        let n = self.layout.len();
+        self.selected.retain(|&i| i < n);
         self.slots = gen2::match_layout(self.layout, &s.factory[0]);
         let missing = self.slots.iter().filter(|s| s.is_none()).count();
         if missing > 0 {
@@ -380,7 +398,12 @@ impl Gen2Panel {
         self.leds_prev.clear();
         self.led_pending = None;
         self.led_off = false;
-        self.knob = gen2::knob_slots(&s.factory[0]);
+        // Official: knob page from a minimum firmware (`fw_ver` read as a decimal number).
+        let fw: u16 = s.fw.trim().parse().unwrap_or(0);
+        self.knob = match &s.board.knob {
+            Some(k) if fw >= k.min_fw => gen2::knob_slots(&s.factory[0], k.press),
+            _ => [None; 3],
+        };
         self.draft = None;
         self.painting = None;
         self.color_undo.clear();
@@ -717,7 +740,7 @@ impl Gen2Panel {
             ui.label(egui::RichText::new(t).color(p.muted));
         }
         let (dot, name, state) = match (&self.snap, self.connected) {
-            (Some(s), _) => (p.accent, s.name.to_string(), "Connected"),
+            (Some(s), _) => (p.accent, s.board.name.to_string(), "Connected"),
             (None, Some(n)) => (p.unsaved, n.to_string(), "Reading…"),
             (None, None) => (p.disabled, "No keyboard found".to_string(), ""),
         };
@@ -771,10 +794,16 @@ impl Gen2Panel {
         }
     }
 
+    /// Knob remapping on this board and firmware, with its factory slots found.
+    fn has_knob(&self) -> bool {
+        self.knob.iter().any(Option::is_some)
+    }
+
     pub fn blurb(&self) -> &'static str {
         match self.tab {
             Tab::Performance => "Choose how far each key travels before it registers, how quickly it resets, and its dead zones.",
-            Tab::Keymap => "Change what each key and the knob send. Click a key, then pick its new action.",
+            Tab::Keymap if self.has_knob() => "Change what each key and the knob send. Click a key, then pick its new action.",
+            Tab::Keymap => "Change what each key sends. Click a key, then pick its new action.",
             Tab::Advanced => "Give keys extra jobs: SOCD, Rappy Snappy and One Key Switch pairs, Mod Tap, Toggle, DKS and macros.",
             Tab::Lighting => "Changes show on the keyboard straight away. No need to save.",
             Tab::Profiles => "Switch between the four profiles stored on the keyboard.",
@@ -808,6 +837,21 @@ impl Gen2Panel {
                 theme::no_keyboard(ui);
             }
             return false;
+        }
+        if let Some(b) = self.snap.as_ref().map(|s| s.board).filter(|b| !b.tested && !self.untested_ok) {
+            theme::card(ui, |ui| {
+                theme::section(ui, &format!("New: {}", b.name));
+                theme::help(
+                    ui,
+                    format!(
+                        "Kraken Control hasn't been tested on the {} yet. It uses the official driver's commands and key layout for it. If something looks or works wrong, turn on the detailed log in Settings and send the log with your report.",
+                        b.name
+                    ),
+                );
+                if ui.button("Got it").clicked() {
+                    self.untested_ok = true;
+                }
+            });
         }
         let custom_light = func::get(&self.func, func::LIGHT_EFFECT) == 0;
         let live_view = self.live_view();
@@ -867,7 +911,7 @@ impl Gen2Panel {
     /// Lighting presets (saved on this PC): one click applies a look live.
     /// Shown beside the Lighting page title. Returns true when the preset list changed.
     pub fn light_presets(&mut self, ui: &mut egui::Ui, presets: &mut Vec<LightPreset2>) -> bool {
-        let Some(board) = self.snap.as_ref().map(|s| s.name) else { return false };
+        let Some(board) = self.snap.as_ref().map(|s| s.board.name) else { return false };
         let idx: Vec<usize> = presets.iter().enumerate().filter(|(_, p)| p.board == board).map(|(i, _)| i).collect();
         let names: Vec<String> = idx.iter().map(|&i| presets[i].name.clone()).collect();
         let fields = self.light_fields();
@@ -907,7 +951,7 @@ impl Gen2Panel {
     pub fn export_backup(&self) -> Option<backup::Gen2> {
         let s = self.snap.as_ref()?;
         Some(backup::Gen2 {
-            board: s.name.to_string(),
+            board: s.board.name.to_string(),
             keys: self
                 .triggers
                 .iter()
@@ -937,8 +981,8 @@ impl Gen2Panel {
     pub fn import_backup(&mut self, g: &backup::Gen2) -> Result<Vec<String>, String> {
         let Some(s) = self.snap.as_ref() else { return Err("Connect the keyboard first.".into()) };
         // A file from the official driver doesn't name its keyboard; the layout check below still applies.
-        if g.board != s.name && g.board != backup::OFFICIAL_BOARD {
-            return Err(format!("The keyboard settings are for {}, not the {}.", g.board, s.name));
+        if g.board != s.board.name && g.board != backup::OFFICIAL_BOARD {
+            return Err(format!("The keyboard settings are for {}, not the {}.", g.board, s.board.name));
         }
         if g.keys.len() != self.triggers.len() || g.keymap.len() != self.keymap.len() || g.keymap.iter().zip(&self.keymap).any(|(a, b)| a.len() != b.len()) {
             return Err("The keyboard settings in the file don't match this keyboard's layout.".into());
@@ -1143,7 +1187,8 @@ impl Gen2Panel {
         match self.tab {
             Tab::Performance if self.live_depth => Some("Live key depth: the shading shows how far each key is pressed and changes colour past its actuation point (the line across the key)."),
             Tab::Performance => Some("Big number: actuation point in mm. Small pair: Rapid Trigger press and release sensitivity (C = continuous). Drag a box or Ctrl+click to select more keys."),
-            Tab::Keymap => Some("Keys show what they send on this layer. Outlined keys differ from the factory layout. Click the knob's left, middle or right part for turning and pressing."),
+            Tab::Keymap if self.has_knob() => Some("Keys show what they send on this layer. Outlined keys differ from the factory layout. Click the knob's left, middle or right part for turning and pressing."),
+            Tab::Keymap => Some("Keys show what they send on this layer. Outlined keys differ from the factory layout."),
             Tab::Advanced => Some("Outlined keys are advanced keys or macro keys on the layer chosen below; the tag says which kind."),
             _ => None,
         }
@@ -1153,7 +1198,8 @@ impl Gen2Panel {
         let live_view = self.live_view();
         let live_now = Instant::now();
         let unit = theme::key_unit(ui);
-        let size = Vec2::new(16.25 * unit, 6.4 * unit);
+        let rows = self.layout.iter().map(|k| k.y + k.h).fold(0.0, f32::max);
+        let size = Vec2::new(16.25 * unit, (rows + 0.2) * unit);
         let drag_select = self.tab == Tab::Performance;
         let (resp, painter) = ui.allocate_painter(size, if drag_select { Sense::click_and_drag() } else { Sense::click() });
         theme::plate(&painter, resp.rect);
@@ -1258,13 +1304,17 @@ impl Gen2Panel {
             }
         }
 
-        // Knob (top right): press in the middle, turn left / right on the sides.
+        // Knob (top right, boards with knob remapping): press in the middle, turn left / right on the sides.
         let center = origin + Vec2::new(15.5 * unit, 0.5 * unit);
         let radius = unit * 0.42;
         let knob_rect = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
-        let kr = ui.interact(knob_rect, ui.id().with("g2knob"), Sense::click());
-        painter.circle(center, radius, if kr.hovered() { pal().key_hover } else { pal().key_skirt }, Stroke::new(2.0_f32, pal().key_top));
-        if self.tab == Tab::Keymap {
+        let has_knob = self.has_knob();
+        let kr = has_knob.then(|| ui.interact(knob_rect, ui.id().with("g2knob"), Sense::click()));
+        let knob_clicked = kr.as_ref().is_some_and(|r| r.clicked());
+        if let Some(kr) = &kr {
+            painter.circle(center, radius, if kr.hovered() { pal().key_hover } else { pal().key_skirt }, Stroke::new(2.0_f32, pal().key_top));
+        }
+        if let Some(kr) = kr.as_ref().filter(|_| self.tab == Tab::Keymap) {
             for (zone, dx) in [(1usize, -0.62), (0, 0.0), (2, 0.62)] {
                 let on = self.knob_sel == Some(zone);
                 let p = center + Vec2::new(dx * radius, 0.0);
@@ -1313,7 +1363,7 @@ impl Gen2Panel {
                     if !only {
                         self.selected.insert(i);
                     }
-                } else if resp.clicked() && !kr.clicked() {
+                } else if resp.clicked() && !knob_clicked {
                     self.selected.clear();
                     self.knob_sel = None;
                 }
@@ -1527,7 +1577,8 @@ impl Gen2Panel {
                 ui.selectable_value(&mut self.layer, i, *n);
             }
             ui.separator();
-            let reset = ui.button("Reset to factory").on_hover_text(format!("Puts every key and the knob on the {layer_name} layer back to the factory layout."));
+            let what = if self.has_knob() { "every key and the knob" } else { "every key" };
+            let reset = ui.button("Reset to factory").on_hover_text(format!("Puts {what} on the {layer_name} layer back to the factory layout."));
             if reset.clicked() {
                 if let (Some(w), Some(f)) = (self.keymap.get_mut(self.layer), self.snap.as_ref().and_then(|s| s.factory.get(self.layer))) {
                     *w = f.clone();
@@ -1539,17 +1590,19 @@ impl Gen2Panel {
         if missing > 0 {
             theme::note(ui, format!("{missing} keys could not be matched to the keyboard's factory map (shown dark)."));
         }
-        theme::setting(ui, "Knob", "What turning and pressing the knob sends on this layer.", |ui| {
-            for z in [1, 0, 2] {
-                let Some(s) = self.knob[z] else { continue };
-                let a = self.keymap[self.layer][s as usize];
-                let text = format!("{}: {}", ["Press", "Left", "Right"][z], gen2::label(&a));
-                if ui.add(egui::Button::new(text).selected(self.knob_sel == Some(z))).clicked() {
-                    self.knob_sel = Some(z);
-                    self.selected.clear();
+        if self.has_knob() {
+            theme::setting(ui, "Knob", "What turning and pressing the knob sends on this layer.", |ui| {
+                for z in [1, 0, 2] {
+                    let Some(s) = self.knob[z] else { continue };
+                    let a = self.keymap[self.layer][s as usize];
+                    let text = format!("{}: {}", ["Press", "Left", "Right"][z], gen2::label(&a));
+                    if ui.add(egui::Button::new(text).selected(self.knob_sel == Some(z))).clicked() {
+                        self.knob_sel = Some(z);
+                        self.selected.clear();
+                    }
                 }
-            }
-        });
+            });
+        }
         ui.separator();
         let target = match self.knob_sel {
             Some(z) => self.knob[z].map(|s| (s as usize, KNOB_NAMES[z].to_string())),
@@ -1557,7 +1610,7 @@ impl Gen2Panel {
         };
         let Some((slot, title)) = target else {
             theme::section(ui, "Selected key");
-            theme::help(ui, "Click a key on the keyboard (or a knob action above), then pick what it should send.");
+            theme::help(ui, if self.has_knob() { "Click a key on the keyboard (or a knob action above), then pick what it should send." } else { "Click a key on the keyboard, then pick what it should send." });
             return;
         };
         let current = self.keymap[self.layer][slot];
@@ -1975,7 +2028,7 @@ impl Gen2Panel {
             theme::help(ui, "This keyboard didn't answer when asked for its macros, so they are switched off here.");
             return false;
         }
-        let (board, profile) = self.snap.as_ref().map_or((String::new(), 0), |s| (s.name.to_string(), s.profile));
+        let (board, profile) = self.snap.as_ref().map_or((String::new(), 0), |s| (s.board.name.to_string(), s.profile));
         let mut names_changed = false;
         let total: usize = self.macros.iter().map(Vec::len).sum();
         let (mut edit, mut bind, mut unbind, mut delete) = (None, None, None, None);
@@ -2191,7 +2244,8 @@ impl Gen2Panel {
         });
         theme::setting(ui, "Highlight", "Paints a group of keys with the brush colour.", |ui| {
             ui.horizontal_wrapped(|ui| {
-                for g in pattern::Group::ALL {
+                // Groups this board has keys for (no F-keys on the X60).
+                for g in pattern::Group::ALL.into_iter().filter(|g| self.layout.iter().any(|k| g.contains(k.code))) {
                     if ui.button(g.label()).clicked() {
                         let per_key: Vec<_> = self.layout.iter().map(|k| g.contains(k.code).then_some(self.paint)).collect();
                         self.set_key_colors(g.label(), &per_key);

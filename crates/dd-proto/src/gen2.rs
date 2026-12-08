@@ -64,15 +64,65 @@ pub mod notify {
     pub const RESET: u8 = 0xA2;
 }
 
-/// Known wired gen-2 boards. Only boards with a layout here are supported.
+/// Known wired gen-2 boards (official device table `ea`, L12136-12259; WebHID
+/// filters L113-180). Only boards with a layout here are supported. FB63
+/// (type 103, unnamed) and FB7B (type 106, layout K75Air, own lighting rules)
+/// are left out.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Board {
     pub pid: u16,
     pub name: &'static str,
     /// Official device type (`ea[..].type`).
     pub kind: u8,
+    pub layout: Layout,
+    pub knob: Option<Knob>,
+    /// Checked on a real keyboard by a Kraken Control user.
+    pub tested: bool,
 }
 
-pub const BOARDS: &[Board] = &[Board { pid: 0xFB3E, name: "A75 Ultra (2025)", kind: 101 }];
+/// Knob remapping (official knob page L26779-26800, shown when L26954 allows).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Knob {
+    /// Factory media code of the press (left / right are Vol- 234 / Vol+ 233 on every board).
+    pub press: u8,
+    /// Lowest firmware (`fw_ver` as a decimal number) with knob remapping.
+    pub min_fw: u16,
+}
+
+/// Key layouts (official `layouts/*.json`, map L3-19).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// 75 %, 82 keys + knob (A75 Ultra / A75 Pro).
+    K75,
+    /// K75 with F13 in place of Del and Del in place of Home (A75 Master 2025).
+    K75M,
+    /// 65 %, 64 keys, 5 rows (X60; `X60P.json` differs only in one key name).
+    K65,
+}
+
+impl Layout {
+    pub fn keys(self) -> &'static [LayoutKey] {
+        let d = data();
+        match self {
+            Layout::K75 => &d.layout_k75,
+            Layout::K75M => &d.layout_k75m,
+            Layout::K65 => &d.layout_k65,
+        }
+    }
+
+    /// Height in key units (rows plus the gap under the function row).
+    pub fn height(self) -> f32 {
+        self.keys().iter().map(|k| k.y + k.h).fold(0.0, f32::max)
+    }
+}
+
+pub const BOARDS: &[Board] = &[
+    Board { pid: 0xFB3E, name: "A75 Ultra (2025)", kind: 101, layout: Layout::K75, knob: Some(Knob { press: 205, min_fw: 117 }), tested: true },
+    Board { pid: 0xFB5C, name: "A75 Pro (2025)", kind: 103, layout: Layout::K75, knob: Some(Knob { press: 226, min_fw: 108 }), tested: false },
+    Board { pid: 0xFB5E, name: "A75 Master (2025)", kind: 104, layout: Layout::K75M, knob: None, tested: false },
+    Board { pid: 0xFB50, name: "X60 Future", kind: 102, layout: Layout::K65, knob: None, tested: false },
+    Board { pid: 0xFB42, name: "X60 HE", kind: 105, layout: Layout::K65, knob: None, tested: false },
+];
 
 pub fn board(pid: u16) -> Option<&'static Board> {
     BOARDS.iter().find(|b| b.pid == pid)
@@ -121,10 +171,11 @@ pub fn dks_base(profile: u8) -> u16 {
 }
 
 /// Knob actions are ordinary matrix slots; the factory map binds them to
-/// Play/Pause (press), Vol- (left) and Vol+ (right) on type-101 boards.
-pub fn knob_slots(factory_layer0: &[Action]) -> [Option<u8>; 3] {
+/// the board's press code (Play/Pause 205 on type 101, Mute 226 on type 103),
+/// Vol- (left) and Vol+ (right).
+pub fn knob_slots(factory_layer0: &[Action], press: u8) -> [Option<u8>; 3] {
     let find = |c: u8| factory_layer0.iter().position(|a| *a == Action { kind: kind::MEDIA, code1: c, code2: 0 }).map(|i| i as u8);
-    [find(205), find(234), find(233)]
+    [find(press), find(234), find(233)]
 }
 
 /// Official profile names (index 0..3).
@@ -913,6 +964,8 @@ struct Data {
     media: Vec<(u8, u8, String)>,
     mouse: Vec<(u8, u8, u8, String)>,
     layout_k75: Vec<LayoutKey>,
+    layout_k75m: Vec<LayoutKey>,
+    layout_k65: Vec<LayoutKey>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -932,7 +985,7 @@ fn data() -> &'static Data {
 }
 
 pub fn layout_k75() -> &'static [LayoutKey] {
-    &data().layout_k75
+    Layout::K75.keys()
 }
 
 /// Layout key -> matrix index, the way the official driver does it: each
@@ -1227,6 +1280,53 @@ mod tests {
     }
 
     #[test]
+    fn boards_and_layouts() {
+        // Official device table: PID -> type / layout.
+        let k = |pid| board(pid).map(|b| (b.kind, b.layout));
+        assert_eq!(k(0xFB3E), Some((101, Layout::K75)));
+        assert_eq!(k(0xFB5C), Some((103, Layout::K75)));
+        assert_eq!(k(0xFB5E), Some((104, Layout::K75M)));
+        assert_eq!(k(0xFB50), Some((102, Layout::K65)));
+        assert_eq!(k(0xFB42), Some((105, Layout::K65)));
+        assert_eq!(k(0xFB63), None);
+        assert_eq!(k(0xAF12), None, "dongles take another path");
+        assert!(BOARDS.iter().filter(|b| b.tested).all(|b| b.pid == 0xFB3E));
+        let names: Vec<_> = BOARDS.iter().map(|b| b.name).collect();
+        assert!(names.iter().all(|n| names.iter().filter(|m| *m == n).count() == 1), "unique names (backups and presets use them)");
+
+        assert_eq!((Layout::K75.keys().len(), Layout::K75M.keys().len(), Layout::K65.keys().len()), (82, 82, 64));
+        assert_eq!(Layout::K75.height(), 6.2);
+        assert_eq!(Layout::K65.height(), 5.0);
+        // K75M: F13 where K75 has Del, Del where K75 has Home; everything else equal.
+        let (a, b) = (Layout::K75.keys(), Layout::K75M.keys());
+        let diff: Vec<_> = (0..a.len()).filter(|&i| a[i].code != b[i].code).map(|i| (i, a[i].code, b[i].code)).collect();
+        assert_eq!(diff, [(13, 76, 104), (28, 74, 76)]);
+        assert!((0..a.len()).all(|i| (a[i].x, a[i].y, a[i].w, a[i].h) == (b[i].x, b[i].y, b[i].w, b[i].h)));
+        // Every layout: unique codes, so each key gets its own factory slot.
+        for l in [Layout::K75, Layout::K75M, Layout::K65] {
+            let mut codes: Vec<u16> = l.keys().iter().map(|k| k.code).collect();
+            codes.sort();
+            codes.dedup();
+            assert_eq!(codes.len(), l.keys().len(), "{l:?}");
+            assert!(l.keys().iter().all(|k| k.x + k.w <= 16.0 && !k.name.is_empty()), "{l:?}");
+        }
+        let x60 = Layout::K65.keys();
+        assert_eq!((x60[0].name.as_str(), x60[13].name.as_str(), x60[13].w), ("Esc", "Bksp", 3.0));
+        assert!(!x60.iter().any(|k| k.code == 254), "X60 has one Fn key");
+    }
+
+    #[test]
+    fn knob_press_code_per_board() {
+        let mut layer = vec![Action::default(); KEYS];
+        let media = |c| Action { kind: kind::MEDIA, code1: c, code2: 0 };
+        (layer[90], layer[91], layer[92]) = (media(226), media(234), media(233));
+        assert_eq!(knob_slots(&layer, 226), [Some(90), Some(91), Some(92)]);
+        assert_eq!(knob_slots(&layer, 205), [None, Some(91), Some(92)]);
+        assert_eq!(board(0xFB5C).and_then(|b| b.knob.as_ref()).map(|k| (k.press, k.min_fw)), Some((226, 108)));
+        assert_eq!(board(0xFB3E).and_then(|b| b.knob.as_ref()).map(|k| (k.press, k.min_fw)), Some((205, 117)));
+    }
+
+    #[test]
     fn labels() {
         assert_eq!(label(&Action { kind: kind::KEY, code1: 0, code2: 4 }), "A");
         assert_eq!(label(&Action { kind: kind::KEY, code1: 0, code2: 82 }), "Up");
@@ -1282,7 +1382,7 @@ mod tests {
         let used = mt_entries_used(&[layer.clone()]);
         assert_eq!(&used[..6], &[true, true, true, true, true, false]);
         assert_eq!(free_entries(&used, 2), Some(5));
-        assert_eq!(knob_slots(&layer), [Some(92), Some(94), Some(93)]);
+        assert_eq!(knob_slots(&layer, 205), [Some(92), Some(94), Some(93)]);
         let mut t = Trigger([0xA0, 0x01, 0, 0, 0, 0, 0, 0]);
         t.set_priority(2);
         assert_eq!((t.0[1], t.priority(), t.mode()), (0x21, 2, RtMode::On));

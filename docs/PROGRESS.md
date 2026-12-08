@@ -206,3 +206,9 @@
 - User: pressed keys show no depth "like before". Diagnosis: no code regression (live-depth device / overlay code unchanged since 7d577ba; demo `--live-depth` renders on both boards). Cause: the switch was never saved (off at every start) and moved from the top of gen-2 Performance into the Whole keyboard card (a8ea732).
 - Fix: `store::Settings::live_depth` (serde default true, manual `Default`), test `live_depth_defaults_on`. Gen-1 reads it at start, `save_live_depth` persists on switch change and mirrors to gen-2 (`Gen2Panel::new(.., live_depth)`, `live_depth()` / `set_live_depth()` / `is_demo()`); demo modes neither read nor save it (`--live-depth` still forces on). Gen-1 `TrackingStopped` turns it off for the session only.
 
+## 2026-12-08 (branch `dev`): other 2025 boards
+- Bundle re-read (folder `gen2-bundle` granted): device table `ea` L12136-12259, layouts K75M / K65 / X60P from chunks 473 / 0 / 943 (extracted as JSON data, JS string escapes decoded in Python; no code run). Notes in protocol-gen2 "Other boards".
+- dd-proto: `Board { layout, knob: Option<Knob { press, min_fw }>, tested }`, `Layout::{K75, K75M, K65}` + `keys()` / `height()`, `knob_slots(factory, press)`; BOARDS += FB5C A75 Pro (2025), FB5E A75 Master (2025), FB50 X60 Future, FB42 X60 HE. Tests `boards_and_layouts`, `knob_press_code_per_board`.
+- App: `Snapshot` / `Session` carry `&Board`; ui2 takes layout + knob from it (knob only from the official min fw), keyboard height from the layout, knob hidden without remapping, knob texts conditional, Highlight groups only if the board has the keys, "not tested" card with Got it. Demo `--g2board=`.
+- Screenshots (Xvfb): X60 Performance / Keymap / Lighting, A75 Master Keymap (F13, no knob), A75 Pro Keymap (Press: Mute), A75 Ultra unchanged.
+

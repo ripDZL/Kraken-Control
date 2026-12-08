@@ -38,7 +38,12 @@ project, not made by or affiliated with DrunkDeer.
 | --- | --- | --- |
 | A75 Master, A75 Ultra (original) | `352D` | Supported |
 | A75 Ultra (2025) | `19F5:FB3E` | Supported |
+| A75 Pro (2025), A75 Master (2025) | `19F5:FB5C`, `19F5:FB5E` | Experimental (not tested on a real keyboard yet) |
+| X60 Future, X60 HE | `19F5:FB50`, `19F5:FB42` | Experimental (not tested on a real keyboard yet) |
 | Other DrunkDeer models | | Detected, not supported yet |
+
+Experimental boards use the official driver's commands and key layout for that
+model. If you have one, please report what works (Settings › detailed log).
 
 The model is identified from the keyboard's own identity reply, not the USB
 product ID.

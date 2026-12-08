@@ -15,7 +15,7 @@ use crate::log;
 /// Everything read from the board for one profile.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
-    pub name: &'static str,
+    pub board: &'static gen2::Board,
     pub fw: String,
     pub profile: u8,
     pub func: Vec<u8>,
@@ -138,7 +138,7 @@ const LOCK_WAIT_MS: u32 = 3000;
 
 struct Session {
     dev: HidDevice,
-    name: &'static str,
+    board: &'static gen2::Board,
     profile: u8,
     quiet: bool,
     /// Profile switch announced by the keyboard (`A1 .. idx`).
@@ -160,7 +160,7 @@ pub fn one_shot_profile(wait_ms: u32, target: Option<u8>) -> io::Result<(crate::
     for info in hid::candidates_gen2() {
         let Some(board) = gen2::board(info.pid) else { continue };
         let Ok(dev) = HidDevice::open(&info) else { continue };
-        let mut s = Session { dev, name: board.name, profile: 0, quiet: false, switched_to: None, warned_echo: false, travel: None };
+        let mut s = Session { dev, board, profile: 0, quiet: false, switched_to: None, warned_echo: false, travel: None };
         if s.drain().is_err() {
             continue;
         }
@@ -322,7 +322,7 @@ impl Session {
                 Vec::new()
             }
         };
-        Ok(Snapshot { name: self.name, fw, profile, func, triggers, factory, keymap, colors, mt, tgl, dks, macros })
+        Ok(Snapshot { board: self.board, fw, profile, func, triggers, factory, keymap, colors, mt, tgl, dks, macros })
     }
 
     fn keymap(&mut self, profile: u8, layer: usize) -> io::Result<Vec<Action>> {
@@ -452,7 +452,7 @@ impl Worker {
                     continue;
                 }
             };
-            let mut s = Session { dev, name: board.name, profile: 0, quiet: false, switched_to: None, warned_echo: false, travel: None };
+            let mut s = Session { dev, board, profile: 0, quiet: false, switched_to: None, warned_echo: false, travel: None };
             if s.drain().is_err() {
                 continue;
             }
