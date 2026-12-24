@@ -12,6 +12,8 @@ Notable changes to Kraken Control. Versions follow [Semantic Versioning](https:/
 - **Drag to select:** on the Performance page, drag a box across the keyboard to select every key it touches; hold Ctrl or Shift to add to the selection.
 - **Live key depth stays on:** Performance › Show live key depth is now on by default and remembered between starts (both boards), like the official driver's Performance tab. Before, it was off at every start, so pressed keys showed no depth until it was turned on again.
 - **Cleaner pages (original A75):** Keymap, Advanced keys and Lighting use the same labelled rows and cards as the 2025 board. Lighting gets highlight groups (WASD, arrows, F-keys, numbers, modifiers), and the knob editor has its own section.
+- **Check for updates:** Settings › Updates asks GitHub for the newest version when you press the button and links to the download page. Kraken Control never goes online by itself and installs nothing.
+- **Log keeps its history:** with the window and the tray agent both running, a full log could be thrown away instead of kept as `log.old.txt`. The detailed log now goes to a file of its own, `packets.txt`, so it no longer pushes out the normal one. The log also lists what the app's memory is made of.
 - **Fixed (2025 boards):** importing a back-up left out lighting presets saved since 0.13.0, and the result of an export or import, tray errors and "could not save settings" errors never showed in the status bar.
 
 ## [0.13.1] - 2026-11-14

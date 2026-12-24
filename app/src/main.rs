@@ -18,6 +18,7 @@ mod sys;
 mod theme;
 mod ui;
 mod ui2;
+mod update;
 
 /// Counts Kraken's own heap for the memory line in the log and Settings.
 #[global_allocator]

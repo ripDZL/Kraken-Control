@@ -26,6 +26,15 @@ mod imp {
         s.encode_utf16().chain(Some(0)).collect()
     }
 
+    /// Opens a web page in the default browser.
+    pub fn open_url(url: &str) {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let (verb, url) = (wide("open"), wide(url));
+        // SAFETY: both strings are NUL-terminated and outlive the call.
+        unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), url.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    }
+
     /// Lower-case file name of this executable (e.g. `kraken-control.exe`).
     pub fn exe_name() -> String {
         std::env::current_exe()
@@ -309,6 +318,7 @@ mod imp {
     fn unsupported() -> io::Error {
         io::Error::new(io::ErrorKind::Unsupported, "Windows only")
     }
+    pub fn open_url(_: &str) {}
     pub fn exe_name() -> String {
         "kraken-control".into()
     }

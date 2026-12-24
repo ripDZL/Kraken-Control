@@ -227,3 +227,9 @@
 - Fixed: export / import / tray / settings-save messages used the gen-1 status and were invisible with a 2025 board shown; `set_page_status`. Demo mode no longer writes `state.json`.
 - Tests: `saved::*`, `loading_a_copy_restores_every_page`, `saved_light_presets_survive_import` (failed before the fix).
 
+## 2026-12-24 (branch `dev`): log, memory lines, update check
+- User built and ran cebb0ba. Read-only look at `%APPDATA%\KrakenControl` (granted): tray profile switching + UI follow and gen-2 live depth default confirmed (TODO). No `saved-profiles.json` / `agent.json` yet, so copies, names and rules are untested there. Detailed log on since November.
+- Log bug found there: window and agent both saw the full file; the second one renamed the fresh log over `log.old.txt`, losing the history. `log.rs` `LogFile::write` only moves the file if the current one is really full (test `two_processes_keep_the_old_log`, fails with the old behaviour). Packets go to `packets.txt` (4 MiB) with the events repeated; `log.txt` has events only.
+- `mem::breakdown` (Windows): VirtualQuery totals, largest private blocks, stacks, DLLs outside %SystemRoot%; logged with the memory line. Windows test `breakdown_finds_a_large_block`.
+- `update.rs`: button in Settings, WinHTTP GET api.github.com releases/latest on a thread, numeric compare, opens the fixed releases page. CI runs the real request (`asks_github`, ignored locally). Demo on Linux uses curl; up to date / newer / offline states checked at 960 wide.
+

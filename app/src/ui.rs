@@ -17,6 +17,7 @@ use crate::saved::{self, Saved};
 use crate::device::{self, Cmd, Event, Snapshot, TravelSet, Values};
 use crate::store::{self, AgentConfig, AppRule, LightPreset1, Profile, Store};
 use crate::sys;
+use crate::update;
 use crate::theme::{self, pal, Cap, Page, PresetAction, ThemeId, UiFont};
 
 /// Which board family the window shows.
@@ -93,6 +94,7 @@ pub struct App {
     saved2_demo: Vec<Saved>,
     /// Replace / Delete of a saved copy waiting for a second click.
     saved_ask: Option<SavedAct>,
+    update: UpdateCheck,
     /// `--demo`: fake connected A75 Master, no device I/O.
     demo: bool,
     /// Window icon, also shown in the header.
@@ -192,6 +194,7 @@ impl App {
             saved2: None,
             saved2_demo: Vec::new(),
             saved_ask: None,
+            update: UpdateCheck::Idle,
             demo,
             icon: crate::icon::rgba(64).map(|rgba| {
                 egui_ctx.load_texture("kraken", egui::ColorImage::from_rgba_unmultiplied([64, 64], &rgba), egui::TextureOptions::LINEAR)
@@ -951,7 +954,7 @@ impl App {
 
     fn diagnostics(&mut self, ui: &mut egui::Ui) {
         theme::section(ui, "Troubleshooting");
-        theme::help(ui, "Turn on the detailed log before reproducing a problem, then send the log file with your report.");
+        theme::help(ui, "log.txt holds what happened; send it with your report. For problems with the keyboard itself, turn on the detailed log, repeat the steps and send packets.txt too.");
         if ui.checkbox(&mut self.store.settings.log_packets, "Detailed log for bug reports").changed() {
             crate::log::set_packet_logging(self.store.settings.log_packets);
             self.persist();
@@ -2123,6 +2126,13 @@ impl App {
     }
 }
 
+/// "Check for updates" (Settings).
+enum UpdateCheck {
+    Idle,
+    Running(std::sync::mpsc::Receiver<Result<update::Answer, String>>),
+    Done(Result<update::Answer, String>),
+}
+
 /// What the user did with a copy saved on this PC (by name).
 #[derive(Clone)]
 enum SavedAct {
@@ -2244,6 +2254,7 @@ impl App {
             }
         });
         theme::card(ui, |ui| self.renderer_setting(ui));
+        theme::card(ui, |ui| self.update_setting(ui));
         theme::card(ui, |ui| {
             self.diagnostics(ui);
             ui.add_space(4.0);
@@ -2285,6 +2296,56 @@ impl App {
         }
     }
 
+    /// Version card: asks GitHub only when the button is pressed.
+    fn update_setting(&mut self, ui: &mut egui::Ui) {
+        if let UpdateCheck::Running(rx) = &self.update {
+            match rx.try_recv() {
+                Ok(r) => self.update = UpdateCheck::Done(r),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(_) => self.update = UpdateCheck::Done(Err("The check stopped unexpectedly".into())),
+            }
+        }
+        theme::section(ui, "Updates");
+        let mut start = false;
+        let mut open = false;
+        theme::setting(
+            ui,
+            concat!("Kraken Control ", env!("CARGO_PKG_VERSION")),
+            "Asks GitHub for the newest version when you press the button. Kraken Control never goes online by itself and installs nothing.",
+            |ui| {
+                let running = matches!(self.update, UpdateCheck::Running(_));
+                let text = if running { "Checking…" } else { "Check for updates" };
+                start = ui.add_enabled(!running, egui::Button::new(text)).clicked();
+            },
+        );
+        // On a line of its own: next to the button it doesn't fit a small window.
+        match &self.update {
+            UpdateCheck::Done(Ok(update::Answer::UpToDate)) => {
+                ui.label("This is the newest version.");
+            }
+            UpdateCheck::Done(Ok(update::Answer::Newer(v))) => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("Version {v} is available."));
+                    open = ui.button("Open download page").clicked();
+                });
+            }
+            UpdateCheck::Done(Err(e)) => theme::note(ui, e),
+            UpdateCheck::Idle | UpdateCheck::Running(_) => {}
+        }
+        if open {
+            sys::open_url(update::PAGE);
+        }
+        if start {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(update::check());
+                ctx.request_repaint();
+            });
+            self.update = UpdateCheck::Running(rx);
+        }
+    }
+
     /// Memory line in the log 10 s after start, then every 30 minutes.
     fn log_memory(&mut self, ctx: &egui::Context) {
         let due = match self.mem_logged {
@@ -2295,6 +2356,9 @@ impl App {
             self.mem_logged = Some(Instant::now());
             let atlas = ctx.fonts(|f| f.font_image_size());
             crate::log::line(format!("memory: {}", crate::mem::summary(atlas)));
+            if let Some(b) = crate::mem::breakdown() {
+                crate::log::line(format!("memory blocks: {b}"));
+            }
         }
     }
 

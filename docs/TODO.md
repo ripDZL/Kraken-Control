@@ -21,7 +21,7 @@
 
 - [x] v0.8.2 portable package: built on Windows, tester ran the zip on another PC (2026-11-08); release zips now built by CI. Not yet confirmed: writes only to `data\`.
 
-- [ ] `dev` 2026-12-06: live key depth on at first start without touching the switch (both boards); turning it off survives a restart. Gen-2: log shows `live key depth on` when Performance opens.
+- [ ] `dev` 2026-12-06: live key depth on at first start without touching the switch (both boards); turning it off survives a restart. Gen-2 part confirmed in the user's log 2026-12-24: on when Performance opens, off when leaving, no leftover debug bit.
 
 - [x] UI overhaul phase 1 (v0.10–v0.11). Remaining items: see "UI overhaul" below.
 
@@ -40,7 +40,7 @@
 - [x] Import of the official driver's profile export (2026-11-11, unit-tested against the format read from the bundle).
 - [x] Import dialog refused official files ("These are for the official driver export…", user 2026-11-12): the dialog compared the file's board name with the connected one before `import_backup` ran. Fixed: official files are offered to any connected gen-2 board; dialog says where the file is from. Verified in demo with `--import=<file>` (dialog -> Import -> unsaved changes).
 - [x] User 2026-11-12: official-profile import and Kraken export / import "now works correctly" on the 2025 board (c5b4e16).
-- [ ] Memory creeps up from ~8 MB over time on Windows (user 2026-11-12, parked at their request). Not reproduced in Linux demo (flat with live view + pointer activity); HID code read, no leak found. Needs the Settings `Memory:` line at start and later (heap vs private vs working set) and which page was open.
+- [ ] Memory creeps up from ~8 MB over time on Windows (user 2026-11-12, parked at their request). Not reproduced in Linux demo (flat with live view + pointer activity); HID code read, no leak found. User's log 2026-12-24 (cebb0ba, 10 s after start): private 66.3 MB, working set 25.3 MB, Kraken heap 2.2 MB, 0.9 ms/frame. So ~64 MB private is outside Kraken's allocator and a 4K frame buffer is ruled out by the frame time. Since then the log has a `memory blocks:` line (block sizes, stacks, DLLs not from Windows) 10 s after start and every 30 min: read it next.
 - [ ] Fixture still wanted: a real official export JSON; earlier wording: export a profile in the official 2025 driver, Import from file in Kraken (2025 board connected) -> pages show the same travel / keymap / advanced keys; send the JSON if anything is refused or differs (worth adding as a test fixture).
 - [x] Live view works on hardware (user, 2026-11-12) but looked slow at the official 300 ms -> now 60 ms + fade between reads. Check: smooth enough? Log line `live colours read in N ms` (if N is well above 60 the read itself is the limit); typing / saving still instant, keyboard still responsive in games while the Lighting page is open.
 - [x] Gen-2 live key depth works on hardware (user, 2026-11-13: "looks good").
@@ -51,7 +51,8 @@
 - [x] Firmware effects using per-key colours (user request): not possible. Bundle checked 2026-12-23: `[12]` is only ever 0 / 1 (single colour / effect colours), the per-key table belongs to effect 0 (protocol-gen2).
 - [ ] Gen-2 animated custom lighting: Animated host effects only if bundle has a RAM-only live RGB command (search `gen2-bundle` for music/screen-sync); repeated 0B writes may wear storage (unknown if 0B is flash). Bundle folder access was blocked this session.
 - [x] Tray agent per-app switching for gen-2 profiles (cmd 0E) (2026-11-20, `dev`; compiles for Windows, hardware untested).
-- [ ] Hardware (2025 A75 Ultra, `dev`): tray menu lists Profile 1-4 with the current one ticked; picking one switches; a rule switches when its app comes to the front (log `agent: <exe> -> profile N`); with the UI open, the UI follows the switch (log `gen2: profile changed to N`) and no "keyboard busy" errors.
+- [x] Hardware (2025 A75 Ultra): tray menu switches profiles and the open UI follows, no "keyboard busy" (user's log 2026-12-24 00:09, profiles 3, 4, 1).
+- [ ] Hardware (2025 A75 Ultra, `dev`): a per-app rule switches when its app comes to the front (log `agent: <exe> -> profile N`; no `agent.json` on the user's PC yet).
 - [x] Gen-2 shortcuts = official Combination Keys (2026-12-23, `dev`; demo-tested).
 - [ ] Hardware (A75 Ultra 2025, `dev`): Keymap > a key > Shortcuts > Copy, Save -> "verified by read-back", key copies; own combination with Shift / Win; AltGr; a shortcut on a knob turn (official editor only binds keys, so unproven); shortcut as Mod Tap hold.
 - [x] Saved on this PC for the 2025 boards (2026-12-23, `dev`; round trip unit-tested, UI demo-tested).

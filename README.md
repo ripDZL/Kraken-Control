@@ -131,6 +131,8 @@ product ID.
 - Writes are read back from the keyboard and checked wherever the keyboard
   can report them. The original A75's lighting and keymap can't be read
   back, so Kraken keeps its own copy and shows what it last sent.
+- Never goes online by itself. Settings › Updates asks GitHub for the newest
+  version only when you press the button, and installs nothing.
 - Close the DrunkDeer web driver (and any other keyboard app) first. The
   keyboard handles one writer at a time.
 
@@ -227,7 +229,8 @@ interoperability.
 ## Reporting problems and contributing
 
 - Bugs and requests: [open an issue](https://github.com/ripDZL/Kraken-Control/issues/new/choose). For bugs, attach
-  `log.txt` (in `data\` next to the exe, or `%APPDATA%\KrakenControl\`).
+  `log.txt` (in `data\` next to the exe, or `%APPDATA%\KrakenControl\`), and
+  `packets.txt` if you turned on the detailed log in Settings.
 - Code: see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
 
 ## Licence

@@ -44,6 +44,7 @@ Current state and handoff. History is in PROGRESS.md.
 
 ## Handoff (2026-12-23)
 - `dev`: shortcuts on one key (2025 boards), profile names (both boards; user built 6ae61b8: "looks good", not itemised), then profiles saved on this PC for the 2025 boards + two back-up fixes. Hardware checks in TODO.
+- Then (2026-12-24): log rotation fix + `packets.txt`, `memory blocks:` log line, Settings > Updates. User wants the version number decided when the work is done: no bump, no merge to `main` yet. Next look: `memory blocks:` line in the user's log (folder `%APPDATA%\KrakenControl` was granted read-only).
 - User's build steps: `cd` to the repo, `Stop-Process -Name kraken-control -Force`, add `%USERPROFILE%\.cargo\bin` to PATH, `git pull origin dev`, `cargo build --release`.
 
 ## Next

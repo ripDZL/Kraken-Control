@@ -41,4 +41,4 @@ body:
     id: log
     attributes:
       label: Log
-      description: Drag `log.txt` here. If asked, tick "Log packets (hex)" in Settings, repeat the steps, then attach the new log.
+      description: Drag `log.txt` here. For problems with the keyboard itself, tick "Detailed log for bug reports" in Settings, repeat the steps, then attach `packets.txt` too.

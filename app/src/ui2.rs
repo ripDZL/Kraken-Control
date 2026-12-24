@@ -860,7 +860,7 @@ impl Gen2Panel {
                 theme::help(
                     ui,
                     format!(
-                        "Kraken Control hasn't been tested on the {} yet. It uses the official driver's commands and key layout for it. If something looks or works wrong, turn on the detailed log in Settings and send the log with your report.",
+                        "Kraken Control hasn't been tested on the {} yet. It uses the official driver's commands and key layout for it. If something looks or works wrong, turn on the detailed log in Settings and send log.txt and packets.txt with your report.",
                         b.name
                     ),
                 );

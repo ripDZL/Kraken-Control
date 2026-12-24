@@ -1,5 +1,8 @@
-//! Diagnostics log: `%APPDATA%\KrakenControl\log.txt`, rotated at 1 MiB to
-//! `log.old.txt`. Events are always logged; packet hex only when enabled.
+//! Diagnostics log in the data folder. `log.txt`: events, always written, kept
+//! for a long time. `packets.txt`: only with the detailed log on, everything in
+//! order (events and packet hex); one read of the keyboard is some 80 KB there,
+//! which would push the events out of a shared file within minutes. Each file
+//! moves to `*.old.txt` when full.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -8,37 +11,27 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const MAX_BYTES: u64 = 1 << 20;
-
-static PACKETS: AtomicBool = AtomicBool::new(false);
-static FILE: Mutex<Option<File>> = Mutex::new(None);
+static PACKETS_ON: AtomicBool = AtomicBool::new(false);
+static EVENTS: Mutex<LogFile> = Mutex::new(LogFile::new("log", 1 << 20));
+static PACKETS: Mutex<LogFile> = Mutex::new(LogFile::new("packets", 4 << 20));
 
 pub fn dir() -> PathBuf {
-    crate::store::Store::path().parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
-}
-
-pub fn path() -> PathBuf {
-    dir().join("log.txt")
+    crate::store::data_dir()
 }
 
 pub fn set_packet_logging(on: bool) {
-    PACKETS.store(on, Ordering::Relaxed);
+    PACKETS_ON.store(on, Ordering::Relaxed);
 }
 
 pub fn packet_logging() -> bool {
-    PACKETS.load(Ordering::Relaxed)
+    PACKETS_ON.load(Ordering::Relaxed)
 }
 
 pub fn line(msg: impl AsRef<str>) {
-    let Ok(mut guard) = FILE.lock() else { return };
-    if guard.is_none() {
-        *guard = open();
-    }
-    let Some(f) = guard.as_mut() else { return };
-    let _ = writeln!(f, "{} {}", timestamp(), msg.as_ref());
-    if f.metadata().map(|m| m.len() > MAX_BYTES).unwrap_or(false) {
-        *guard = None;
-        let _ = fs::rename(path(), dir().join("log.old.txt"));
+    let text = format!("{} {}\n", timestamp(), msg.as_ref());
+    write(&EVENTS, &text);
+    if packet_logging() {
+        write(&PACKETS, &text);
     }
 }
 
@@ -47,17 +40,54 @@ pub fn packet(dir: &str, bytes: &[u8]) {
     if !packet_logging() {
         return;
     }
-    let mut s = String::with_capacity(4 + bytes.len() * 3);
+    let mut s = String::with_capacity(32 + bytes.len() * 3);
+    s.push_str(&timestamp());
+    s.push(' ');
     s.push_str(dir);
     for b in bytes {
         s.push_str(&format!(" {b:02x}"));
     }
-    line(s);
+    s.push('\n');
+    write(&PACKETS, &s);
 }
 
-fn open() -> Option<File> {
-    fs::create_dir_all(dir()).ok()?;
-    OpenOptions::new().create(true).append(true).open(path()).ok()
+fn write(file: &Mutex<LogFile>, text: &str) {
+    if let Ok(mut f) = file.lock() {
+        f.write(dir, text);
+    }
+}
+
+/// One log file, appended to by the window and the tray agent at the same time.
+struct LogFile {
+    name: &'static str,
+    max: u64,
+    file: Option<File>,
+}
+
+impl LogFile {
+    const fn new(name: &'static str, max: u64) -> Self {
+        Self { name, max, file: None }
+    }
+
+    fn write(&mut self, dir: impl Fn() -> PathBuf, text: &str) {
+        if self.file.is_none() {
+            let dir = dir();
+            let _ = fs::create_dir_all(&dir);
+            self.file = OpenOptions::new().create(true).append(true).open(dir.join(format!("{}.txt", self.name))).ok();
+        }
+        let Some(f) = self.file.as_mut() else { return };
+        let _ = f.write_all(text.as_bytes());
+        if f.metadata().map(|m| m.len() > self.max).unwrap_or(false) {
+            self.file = None;
+            let (now, old) = (dir().join(format!("{}.txt", self.name)), dir().join(format!("{}.old.txt", self.name)));
+            // The other process may have moved the full file already: this one then
+            // still wrote to the moved file, and the current one is a fresh log that
+            // must not replace it.
+            if fs::metadata(&now).map(|m| m.len() > self.max).unwrap_or(false) {
+                let _ = fs::rename(now, old);
+            }
+        }
+    }
 }
 
 /// UTC `YYYY-MM-DD HH:MM:SS.mmm`.
@@ -86,10 +116,39 @@ pub(crate) fn timestamp() -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn timestamp_shape() {
         let t = super::timestamp();
         assert_eq!(t.len(), 24, "{t}");
         assert!(t.ends_with('Z'));
+    }
+
+    /// Window and tray agent write the same file. When it is full, both notice;
+    /// only one may move it, or the full log is replaced by the fresh one.
+    #[test]
+    fn two_processes_keep_the_old_log() {
+        let dir = std::env::temp_dir().join(format!("kraken-log-{}", std::process::id()));
+        let at = || dir.clone();
+        let read = |n: &str| fs::read_to_string(dir.join(n)).unwrap_or_default();
+        let (mut window, mut agent) = (LogFile::new("log", 100), LogFile::new("log", 100));
+        window.write(at, "window: start\n");
+        agent.write(at, "agent: start\n");
+        window.write(at, &format!("window: {}\n", "x".repeat(100))); // full: moved
+        window.write(at, "window: after\n");
+        agent.write(at, "agent: after\n"); // still the moved file; must not move the fresh one
+        agent.write(at, "agent: later\n");
+        let (old, now) = (read("log.old.txt"), read("log.txt"));
+        assert!(old.starts_with("window: start\nagent: start\nwindow: xxx") && old.ends_with("agent: after\n"), "{old}");
+        assert_eq!(now, "window: after\nagent: later\n");
+        // The next full log replaces the old one as usual.
+        agent.write(at, &format!("agent: {}\n", "y".repeat(100)));
+        window.write(at, "window: moved on\n");
+        window.write(at, "window: last\n");
+        assert!(read("log.old.txt").starts_with("window: after\nagent: later\nagent: yyy"));
+        assert_eq!(read("log.txt"), "window: last\n");
+        drop((window, agent)); // Windows can't delete a folder with open files
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
