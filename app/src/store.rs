@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use dd_proto::knob::KnobMap;
 use dd_proto::packets::CommonFlags;
 use dd_proto::rtp::{MatchMode, RdtPair};
-use dd_proto::{Keymap, Model, SLOTS};
+use dd_proto::{gen2, Keymap, Model, SLOTS};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -304,6 +304,26 @@ pub struct AppRule {
     pub slot: u8,
 }
 
+/// Name the user gave a profile on the keyboard. The keyboard has no room for
+/// names (the official driver keeps them in the browser), so Kraken keeps them
+/// here, where the tray menu can read them too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileName {
+    /// Keyboard name, e.g. "A75 Ultra (2025)".
+    pub board: String,
+    pub profile: u8,
+    pub name: String,
+}
+
+/// Longest profile name kept.
+pub const PROFILE_NAME_MAX: usize = 20;
+
+/// Name a profile has before the user picks one: the official driver's on the
+/// 2025 boards, none on the original A75.
+pub fn default_profile_name(board: &str, profile: u8) -> Option<&'static str> {
+    gen2::BOARDS.iter().find(|b| b.name == board).and_then(|_| gen2::PROFILE_NAMES.get(profile as usize).copied())
+}
+
 /// Tray-agent settings, in their own file (`agent.json`) so the UI and the
 /// agent each read-modify-write only this small file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,9 +335,41 @@ pub struct AgentConfig {
     pub default_slot: Option<u8>,
     #[serde(default)]
     pub rules: Vec<AppRule>,
+    /// Profile names (Profiles page), also shown in the tray menu.
+    #[serde(default)]
+    pub names: Vec<ProfileName>,
 }
 
 impl AgentConfig {
+    /// The user's own name for a profile, if there is one.
+    pub fn profile_name(&self, board: &str, profile: u8) -> Option<&str> {
+        self.names.iter().find(|n| n.board == board && n.profile == profile).map(|n| n.name.as_str())
+    }
+
+    /// Sets a profile name; an empty one goes back to the default. Returns whether anything changed.
+    pub fn set_profile_name(&mut self, board: &str, profile: u8, name: &str) -> bool {
+        let name: String = name.trim().chars().take(PROFILE_NAME_MAX).collect();
+        let before = self.profile_name(board, profile).unwrap_or_default().to_string();
+        let name = if Some(name.as_str()) == default_profile_name(board, profile) { String::new() } else { name };
+        if name == before {
+            return false;
+        }
+        self.names.retain(|n| !(n.board == board && n.profile == profile));
+        if !name.is_empty() {
+            self.names.push(ProfileName { board: board.into(), profile, name });
+        }
+        true
+    }
+
+    /// "Profile 2: Game", or "Profile 2" without a name (or without a known board).
+    pub fn profile_text(&self, board: Option<&str>, profile: u8) -> String {
+        let name = board.and_then(|b| self.profile_name(b, profile).or_else(|| default_profile_name(b, profile)));
+        match name {
+            Some(n) => format!("Profile {}: {n}", profile + 1),
+            None => format!("Profile {}", profile + 1),
+        }
+    }
+
     pub fn path() -> PathBuf {
         Store::path().with_file_name("agent.json")
     }
@@ -355,6 +407,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn profile_names() {
+        let (new, old) = ("A75 Ultra (2025)", "A75 Master");
+        let mut c = AgentConfig::default();
+        assert_eq!(c.profile_text(Some(new), 1), "Profile 2: Game");
+        assert_eq!(c.profile_text(Some(old), 1), "Profile 2");
+        assert_eq!(c.profile_text(None, 1), "Profile 2");
+        assert!(c.set_profile_name(new, 1, "  CS2 main "));
+        assert!(!c.set_profile_name(new, 1, "CS2 main"));
+        assert_eq!((c.profile_text(Some(new), 1).as_str(), c.profile_text(Some(new), 0).as_str()), ("Profile 2: CS2 main", "Profile 1: Default"));
+        // Per keyboard.
+        assert!(c.set_profile_name(old, 1, "Work"));
+        assert_eq!((c.profile_text(Some(old), 1).as_str(), c.profile_name(new, 1)), ("Profile 2: Work", Some("CS2 main")));
+        assert!(c.set_profile_name(new, 2, &"x".repeat(50)));
+        assert_eq!(c.profile_name(new, 2).unwrap().len(), PROFILE_NAME_MAX);
+        // Empty, or the default typed out, goes back to the default.
+        assert!(c.set_profile_name(new, 1, " ") && c.set_profile_name(new, 2, "Office"));
+        assert_eq!((c.profile_text(Some(new), 1).as_str(), c.names.len()), ("Profile 2: Game", 1));
+        // Files from before names existed still load, and names survive a round trip.
+        let c0: AgentConfig = serde_json::from_str(r#"{"auto_switch":true,"rules":[{"exe":"a.exe","slot":1}]}"#).unwrap();
+        assert!(c0.auto_switch && c0.names.is_empty());
+        assert_eq!(serde_json::from_str::<AgentConfig>(&serde_json::to_string(&c).unwrap()).unwrap(), c);
+    }
+
+    #[test]
     fn macro_names() {
         let mut list = Vec::new();
         assert!(set_macro_name(&mut list, "A75 Ultra (2025)", 0, 3, "  Copy  "));
@@ -388,6 +464,7 @@ mod tests {
             auto_switch: true,
             default_slot: Some(0),
             rules: vec![AppRule { exe: "game.exe".into(), slot: 2 }],
+            names: Vec::new(),
         };
         assert_eq!(c.target_for("GAME.EXE"), Some(2));
         assert_eq!(c.target_for("other.exe"), Some(0));

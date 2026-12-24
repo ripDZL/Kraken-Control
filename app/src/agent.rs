@@ -9,6 +9,7 @@ mod imp {
     use std::cell::RefCell;
     use std::io;
     use std::ptr::{null, null_mut};
+    use std::sync::Mutex;
     use std::sync::mpsc::{self, Receiver, Sender};
     use std::time::SystemTime;
 
@@ -33,7 +34,7 @@ mod imp {
     use crate::{device, device2, log, sys};
 
     const WM_TRAY: u32 = WM_APP + 1;
-    /// From the worker: wparam = current slot + 1 (0 = unknown).
+    /// From the worker: `CURRENT` has changed.
     const WM_SLOT: u32 = WM_APP + 2;
     const TIMER_FG: usize = 1;
     /// Alt-Tab produces bursts of foreground events; act on the one that sticks.
@@ -47,6 +48,9 @@ mod imp {
     const ID_AUTO: usize = 20;
     const ID_AUTOSTART: usize = 21;
     const ID_EXIT: usize = 30;
+
+    /// Keyboard name and profile the worker last saw.
+    static CURRENT: Mutex<Option<(&str, u8)>> = Mutex::new(None);
 
     struct Job {
         slot: u8,
@@ -64,7 +68,8 @@ mod imp {
         fg: HWND,
         last_exe: String,
         own_exe: String,
-        slot: Option<u8>,
+        /// Keyboard name and its current profile, once known.
+        slot: Option<(&'static str, u8)>,
     }
 
     thread_local! {
@@ -167,7 +172,7 @@ mod imp {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("profile {} does not exist (keyboard has {})", t + 1, st.count)));
             }
             s.select_slot(t, st.count)?;
-            Ok((SlotState { current: t, count: st.count }, true))
+            Ok((SlotState { current: t, ..st }, true))
         });
         match gen1 {
             Err(e) if e.kind() == io::ErrorKind::NotFound => device2::one_shot_profile(wait_ms, target),
@@ -187,7 +192,8 @@ mod imp {
                     if switched {
                         log::line(format!("agent: {} -> profile {}", job.why, st.current + 1));
                     }
-                    PostMessageW(hwnd as HWND, WM_SLOT, st.current as usize + 1, 0);
+                    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some((st.board, st.current));
+                    PostMessageW(hwnd as HWND, WM_SLOT, 0, 0);
                 },
                 Err(e) => log::line(format!("agent: switch for {} failed: {e}", job.why)),
             }
@@ -233,9 +239,9 @@ mod imp {
         }
     }
 
-    fn tip_text(slot: Option<u8>) -> String {
-        match slot {
-            Some(i) => format!("Kraken Control — profile {}", i + 1),
+    fn tip_text(s: &State) -> String {
+        match s.slot {
+            Some((board, i)) => format!("Kraken Control — {}", s.cfg.profile_text(Some(board), i)),
             None => "Kraken Control".into(),
         }
     }
@@ -249,7 +255,7 @@ mod imp {
             nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
             nid.uCallbackMessage = WM_TRAY;
             nid.hIcon = s.icon;
-            let tip: Vec<u16> = tip_text(s.slot).encode_utf16().take(nid.szTip.len() - 1).collect();
+            let tip: Vec<u16> = tip_text(s).encode_utf16().take(nid.szTip.len() - 1).collect();
             nid.szTip[..tip.len()].copy_from_slice(&tip);
             Shell_NotifyIconW(op, &nid);
         }
@@ -266,17 +272,26 @@ mod imp {
         }
     }
 
+    /// Menu item text: a lone `&` would underline the next letter instead of showing.
+    fn menu_text(s: &str) -> String {
+        s.replace('&', "&&")
+    }
+
     fn show_menu(hwnd: HWND) {
         // Gather everything first: the menu loop below re-enters wndproc.
-        let auto = with_state(|s| {
+        let cfg = with_state(|s| {
             reload_config(s);
-            s.cfg.auto_switch
+            s.cfg.clone()
         })
-        .unwrap_or(false);
+        .unwrap_or_default();
+        let auto = cfg.auto_switch;
         let slots = profiles(MENU_LOCK_MS, None).ok().map(|(st, _)| st);
         let autostart = sys::autostart_enabled();
         if let Some(st) = &slots {
-            with_state(|s| s.slot = Some(st.current));
+            with_state(|s| {
+                s.slot = Some((st.board, st.current));
+                tray(s, NIM_MODIFY);
+            });
         }
         let chosen = unsafe {
             let menu = CreatePopupMenu();
@@ -290,7 +305,7 @@ mod imp {
                 Some(st) => {
                     for i in 0..st.count {
                         let check = if i == st.current { MF_CHECKED } else { 0 };
-                        add(MF_STRING | check, ID_SLOT0 + i as usize, &format!("Profile {}", i + 1));
+                        add(MF_STRING | check, ID_SLOT0 + i as usize, &menu_text(&cfg.profile_text(Some(st.board), i)));
                     }
                 }
                 None => add(MF_STRING | MF_GRAYED, 0, "Keyboard not available"),
@@ -348,7 +363,7 @@ mod imp {
             }
             WM_SLOT => {
                 with_state(|s| {
-                    s.slot = wp.checked_sub(1).map(|v| v as u8);
+                    s.slot = *CURRENT.lock().unwrap_or_else(|e| e.into_inner());
                     tray(s, NIM_MODIFY);
                 });
                 0

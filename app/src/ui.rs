@@ -92,6 +92,8 @@ pub struct App {
 
     // Apps tab (tray agent).
     agent_cfg: AgentConfig,
+    /// Profile name being typed (profile, text as typed).
+    profile_edit: Option<(u8, String)>,
     agent_cfg_stamp: Option<SystemTime>,
     agent_running: bool,
     autostart: bool,
@@ -184,6 +186,7 @@ impl App {
                 egui_ctx.load_texture("kraken", egui::ColorImage::from_rgba_unmultiplied([64, 64], &rgba), egui::TextureOptions::LINEAR)
             }),
             agent_cfg: AgentConfig::load(),
+            profile_edit: None,
             agent_cfg_stamp: AgentConfig::stamp(),
             agent_running: false,
             autostart: false,
@@ -284,6 +287,7 @@ impl App {
                         AppRule { exe: "valorant.exe".into(), slot: 1 },
                         AppRule { exe: "cs2.exe".into(), slot: 2 },
                     ],
+                    names: Vec::new(),
                 };
             }
         }
@@ -885,7 +889,7 @@ impl App {
     fn device_info(&self, ui: &mut egui::Ui, switch: bool, compact: bool) -> egui::Response {
         let p = pal();
         let profile = match (&self.identity, self.slots, self.connected_model()) {
-            (Some(id), Some(n), Some(_)) => Some(format!("Profile {} of {n}", id.profile_index + 1)),
+            (Some(id), Some(_), Some(m)) => Some(self.agent_cfg.profile_text(Some(m.name()), id.profile_index)),
             _ => None,
         };
         if let Some(t) = profile.as_ref().filter(|_| !compact) {
@@ -1001,28 +1005,89 @@ impl App {
         }
     }
 
+    /// Keyboard name the profile names belong to (page shown, connected or demo).
+    fn profile_board(&self) -> Option<&'static str> {
+        match self.board {
+            Board::Gen2 => self.gen2.profile().map(|(b, _)| b),
+            Board::Gen1 => self.connected_model().or(self.demo.then_some(self.model)).map(|m| m.name()),
+        }
+    }
+
+    /// One row per profile on the keyboard: number, name (typed in place), and
+    /// the current one or a Switch button. Returns the profile to switch to.
+    fn profile_rows(&mut self, ui: &mut egui::Ui, board: &'static str, count: u8, cur: u8, can_switch: bool) -> Option<u8> {
+        let mut switch = None;
+        let mut renamed = false;
+        egui::Grid::new("profile_rows").num_columns(3).min_col_width(12.0).spacing([12.0, 8.0]).show(ui, |ui| {
+            for i in 0..count {
+                ui.label(egui::RichText::new((i + 1).to_string()).color(if i == cur { pal().text } else { pal().muted }));
+                let mut text = match &self.profile_edit {
+                    Some((e, t)) if *e == i => t.clone(), // as typed: the stored name is trimmed
+                    _ => self.agent_cfg.profile_name(board, i).unwrap_or_default().to_string(),
+                };
+                let default = store::default_profile_name(board, i).unwrap_or("Name");
+                let field = egui::TextEdit::singleline(&mut text).hint_text(theme::hint(default)).char_limit(store::PROFILE_NAME_MAX);
+                // Fixed size: a grid column would squeeze the field to its first width.
+                let r = ui.add_sized([200.0, 24.0], field);
+                if r.changed() {
+                    renamed |= self.agent_cfg.set_profile_name(board, i, &text);
+                    self.profile_edit = Some((i, text));
+                }
+                if r.lost_focus() {
+                    self.profile_edit = None;
+                }
+                if i == cur {
+                    ui.horizontal(|ui| {
+                        theme::dot(ui, pal().accent);
+                        ui.label("In use");
+                    });
+                } else if ui.add_enabled(can_switch, egui::Button::new("Switch")).clicked() {
+                    switch = Some(i);
+                }
+                ui.end_row();
+            }
+        });
+        if renamed {
+            self.save_agent_cfg();
+        }
+        switch
+    }
+
     fn slot_selector(&mut self, ui: &mut egui::Ui, n: u8) {
         theme::section(ui, "Profiles on the keyboard");
         let cur = self.identity.as_ref().map_or(0, |i| i.profile_index);
         let dirty = self.any_dirty();
         let can = !self.busy && !dirty && !self.demo && self.connected_model().is_some();
+        if let Some(index) = self.profile_board().and_then(|b| self.profile_rows(ui, b, n, cur, can)) {
+            self.dev.send(Cmd::SelectSlot { index, count: n });
+        }
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            for i in 0..n {
-                let b = egui::Button::new(format!(" {} ", i + 1)).selected(i == cur);
-                if ui.add_enabled(can, b).clicked() && i != cur {
-                    self.dev.send(Cmd::SelectSlot { index: i, count: n });
-                }
-            }
-            ui.separator();
-            if ui.add_enabled(can && n < rtp::MAX_SLOTS, egui::Button::new("+")).on_hover_text("Add a profile").clicked() {
+            if ui.add_enabled(can && n < rtp::MAX_SLOTS, egui::Button::new("Add profile")).clicked() {
                 self.dev.send(Cmd::SetSlotCount(n + 1));
             }
             let can_remove = can && n > 1 && cur + 1 < n;
-            if ui.add_enabled(can_remove, egui::Button::new("-")).on_hover_text("Remove the last profile").clicked() {
+            if ui.add_enabled(can_remove, egui::Button::new("Remove last")).on_hover_text("Removes the last profile").clicked() {
                 self.dev.send(Cmd::SetSlotCount(n - 1));
             }
         });
-        theme::help(ui, if dirty { "Save or reload first to switch profiles." } else { "Each profile keeps its own key settings on the keyboard." });
+        theme::help(ui, if dirty { "Save or reload first to switch profiles." } else { "Each profile keeps its own key settings on the keyboard. Names are kept on this PC and shown in the tray menu." });
+    }
+
+    /// Profiles card of the 2025 boards.
+    fn gen2_profiles(&mut self, ui: &mut egui::Ui) {
+        let Some((board, cur)) = self.gen2.profile() else { return };
+        let can = self.gen2.can_switch_profile();
+        theme::section(ui, "Profiles on the keyboard");
+        if let Some(i) = self.profile_rows(ui, board, gen2::PROFILES, cur, can) {
+            self.gen2.switch_profile(i);
+        }
+        let help = if self.gen2.dirty() {
+            "Save or reload first to switch profiles."
+        } else {
+            "Each profile has its own keys, travel and lighting. Names are kept on this PC and shown in the tray menu."
+        };
+        theme::help(ui, help);
     }
 
     fn profiles(&mut self, ui: &mut egui::Ui) {
@@ -1734,11 +1799,14 @@ impl App {
     }
 
     fn save_agent_cfg(&mut self) {
+        if self.demo || self.gen2.is_demo() {
+            return; // demo rules and names must not replace the user's own
+        }
         match self.agent_cfg.save() {
             Ok(()) => self.agent_cfg_stamp = AgentConfig::stamp(),
             Err(e) => self.set_status(format!("Could not save agent settings: {e}"), true),
         }
-        if self.agent_cfg.auto_switch && !self.agent_running && !self.demo {
+        if self.agent_cfg.auto_switch && !self.agent_running {
             self.start_agent();
         }
     }
@@ -1798,6 +1866,14 @@ impl App {
         // Rules are profile numbers, used with whichever keyboard is connected.
         let known = if self.board == Board::Gen2 { Some(gen2::PROFILES) } else { self.slots };
         let count = known.unwrap_or(rtp::MAX_SLOTS);
+        let board = self.profile_board();
+        // A rule may name a profile the connected keyboard doesn't have.
+        let last = self.agent_cfg.rules.iter().map(|r| r.slot).chain(self.agent_cfg.default_slot).chain([count, self.new_rule_slot]).max().unwrap_or(count);
+        let texts: Vec<String> = (0..=last).map(|i| self.agent_cfg.profile_text(board, i)).collect();
+        let slot_text = |slot: Option<u8>| match slot {
+            Some(i) => texts.get(i as usize).cloned().unwrap_or_default(),
+            None => "Keep current profile".to_string(),
+        };
         if known.is_none() {
             theme::help(ui, "Profile count unknown (keyboard not connected, or firmware older than 0.081).");
         }
@@ -1835,7 +1911,8 @@ impl App {
             changed = true;
         }
 
-        ui.horizontal(|ui| {
+        // Wraps: a long profile name makes the row wider than a small window.
+        ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt("running").selected_text("Running apps").width(180.0).show_ui(ui, |ui| {
                 for app in &self.running_apps {
                     if ui.selectable_label(self.new_rule_exe == *app, app).clicked() {
@@ -1847,6 +1924,7 @@ impl App {
                 self.running_apps = sys::running_apps();
             }
             ui.add(egui::TextEdit::singleline(&mut self.new_rule_exe).hint_text(theme::hint("game.exe")).desired_width(170.0));
+            theme::wrap_for(ui, if self.agent_cfg.names.is_empty() { 170.0 } else { 300.0 });
             egui::ComboBox::from_id_salt("new_rule_slot").selected_text(slot_text(Some(self.new_rule_slot))).show_ui(ui, |ui| {
                 for s in 0..count {
                     ui.selectable_value(&mut self.new_rule_slot, s, slot_text(Some(s)));
@@ -1868,13 +1946,6 @@ impl App {
         if self.agent_cfg.auto_switch && !self.agent_running {
             theme::note(ui, "Per-app switching needs the tray agent running (Settings › Tray and startup).");
         }
-    }
-}
-
-fn slot_text(slot: Option<u8>) -> String {
-    match slot {
-        Some(i) => format!("Profile {}", i + 1),
-        None => "Keep current profile".into(),
     }
 }
 
@@ -1927,7 +1998,7 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // With both keyboards plugged in, the pill switches between them.
                 let both = self.connected_model().is_some() && self.gen2.connected.is_some();
-                let pill = if gen2 { self.gen2.device_info(ui, both, compact) } else { self.device_info(ui, both, compact) };
+                let pill = if gen2 { self.gen2.device_info(ui, both, compact, &self.agent_cfg) } else { self.device_info(ui, both, compact) };
                 if both && pill.clicked() {
                     self.board = if gen2 { Board::Gen1 } else { Board::Gen2 };
                 }
@@ -2126,6 +2197,9 @@ impl App {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             names_changed = self.gen2.body(ui, &mut self.store.macro_names);
             if page == Tab::Profiles {
+                if self.gen2.profile().is_some() {
+                    theme::card(ui, |ui| self.gen2_profiles(ui));
+                }
                 theme::card(ui, |ui| self.per_app(ui));
                 theme::card(ui, |ui| self.backup_card(ui));
             }
@@ -2230,7 +2304,7 @@ impl App {
         theme::help(
             ui,
             "Saves every page (performance, keymap, advanced keys, lighting, keyboard settings) and Kraken's own settings \
-             (theme, drawing, lighting presets, saved profiles, per-app rules) to one file. Import it after a fresh install or on another PC.",
+             (theme, drawing, lighting presets, saved profiles, profile names, per-app rules) to one file. Import it after a fresh install or on another PC.",
         );
         let busy = self.backup_job.is_some();
         ui.horizontal(|ui| {
@@ -2479,6 +2553,9 @@ impl App {
         }
         self.agent_cfg.auto_switch = k.agent.auto_switch;
         self.agent_cfg.default_slot = k.agent.default_slot;
+        for n in &k.agent.names {
+            self.agent_cfg.set_profile_name(&n.board, n.profile, &n.name);
+        }
         for r in k.agent.rules {
             match self.agent_cfg.rules.iter_mut().find(|q| q.exe == r.exe) {
                 Some(q) => *q = r,

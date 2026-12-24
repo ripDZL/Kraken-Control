@@ -48,10 +48,14 @@
 - [x] User 2026-11-13 on hardware (dev f62ce98): FN-layer advanced keys + macro names "everything looks good". Was: advanced key on FN1 works only with FN held; Main keys unaffected; Remove restores the FN1 factory key; macro on FN1 key plays.
 - [x] v0.8 (user OK 2026-11-08; `dd-proto::pattern` tested standalone 6/6 + clippy): Custom lighting Highlight groups (WASD/Arrows/F-keys/Numbers/Modifiers by factory HID code) + Pattern (direction; Gradient brush->2nd colour, Rainbow 5/6 wheel, Random) -> `set_key_colors` (one undo step, live write).
 - [ ] v0.8.1 (compiled since v0.10; hardware check pending): Stripes, Checker (brush + 2nd colour), palettes Sunset/Ocean/Forest/Fire/Vapor/Ice (3-stop blend along direction).
-- [ ] Firmware effects using per-key colours (user request): official UI only writes func [12]=0 (single); unknown whether any [12] value makes effects use the 0B table. Needs bundle check (no guessing per CLAUDE.md).
+- [x] Firmware effects using per-key colours (user request): not possible. Bundle checked 2026-12-23: `[12]` is only ever 0 / 1 (single colour / effect colours), the per-key table belongs to effect 0 (protocol-gen2).
 - [ ] Gen-2 animated custom lighting: Animated host effects only if bundle has a RAM-only live RGB command (search `gen2-bundle` for music/screen-sync); repeated 0B writes may wear storage (unknown if 0B is flash). Bundle folder access was blocked this session.
 - [x] Tray agent per-app switching for gen-2 profiles (cmd 0E) (2026-11-20, `dev`; compiles for Windows, hardware untested).
 - [ ] Hardware (2025 A75 Ultra, `dev`): tray menu lists Profile 1-4 with the current one ticked; picking one switches; a rule switches when its app comes to the front (log `agent: <exe> -> profile N`); with the UI open, the UI follows the switch (log `gen2: profile changed to N`) and no "keyboard busy" errors.
+- [x] Gen-2 shortcuts = official Combination Keys (2026-12-23, `dev`; demo-tested).
+- [ ] Hardware (A75 Ultra 2025, `dev`): Keymap > a key > Shortcuts > Copy, Save -> "verified by read-back", key copies; own combination with Shift / Win; AltGr; a shortcut on a knob turn (official editor only binds keys, so unproven); shortcut as Mod Tap hold.
+- [x] Profile names, both boards (2026-12-23, `dev`; demo-tested, tray part compiles for Windows).
+- [ ] Windows (`dev`): name a profile -> tray menu and tooltip show it (also with `&`), per-app rule lists it, name kept after restart; UI and tray agent from the same build (an older agent drops names when it saves its settings).
 - [x] Other gen-2 boards (2026-12-08, `dev`): FB5C A75 Pro (2025), FB5E A75 Master (2025, K75M), FB50 X60 Future, FB42 X60 HE (K65) from the bundle's device table + layouts; demo `--g2board=pro|master|x60|x60he`. No hardware to test.
 - [ ] Owner of an A75 Pro / A75 Master (2025) / X60: connect, every key in the right place (no "keys could not be matched" note), save travel, remap, lighting, knob on the A75 Pro (fw ≥ 108).
 - [ ] Not done: X60 Future side / logo light (type 102, L15067); FB63 (type 103, unnamed) and FB7B (type 106, K75Air); wireless dongles (AFxx).

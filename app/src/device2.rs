@@ -166,7 +166,7 @@ pub fn one_shot_profile(wait_ms: u32, target: Option<u8>) -> io::Result<(crate::
         }
         let current = s.profile()?;
         let Some(t) = target.filter(|&t| t != current) else {
-            return Ok((crate::device::SlotState { current, count }, false));
+            return Ok((crate::device::SlotState { board: board.name, current, count }, false));
         };
         if t >= count {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("profile {} does not exist (keyboard has {count})", t + 1)));
@@ -177,7 +177,7 @@ pub fn one_shot_profile(wait_ms: u32, target: Option<u8>) -> io::Result<(crate::
         if now != t {
             return Err(io::Error::new(io::ErrorKind::InvalidData, format!("keyboard still reports profile {}", now + 1)));
         }
-        return Ok((crate::device::SlotState { current: now, count }, true));
+        return Ok((crate::device::SlotState { board: board.name, current: now, count }, true));
     }
     Err(io::Error::new(io::ErrorKind::NotFound, "keyboard not found"))
 }

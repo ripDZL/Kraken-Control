@@ -448,7 +448,56 @@ impl Action {
             _ => 0,
         }
     }
+
+    /// Modifiers and key of a shortcut (`shortcut`), else `None`.
+    pub fn as_shortcut(&self) -> Option<(u8, u8)> {
+        (self.kind == kind::KEY && self.code1 != 0 && basic_name(self.code2).is_some()).then_some((self.code1, self.code2))
+    }
 }
+
+/// Modifier bits of `Action::code1` (kind KEY), in HID order.
+pub const MODIFIERS: [(u8, &str); 8] =
+    [(0x01, "LCtrl"), (0x02, "LShift"), (0x04, "LAlt"), (0x08, "LWin"), (0x10, "RCtrl"), (0x20, "RShift"), (0x40, "RAlt"), (0x80, "RWin")];
+
+/// One key that sends modifiers plus a normal key, e.g. Ctrl+Shift+S. The
+/// official "Combination Keys (CB)" editor writes `16, modifier mask, HID code`
+/// and wants at least one modifier and a key (L24281-24299).
+pub fn shortcut(mods: u8, key: u8) -> Action {
+    Action { kind: kind::KEY, code1: mods, code2: key }
+}
+
+/// Everyday Windows shortcuts offered next to the free choice: (name, action).
+pub const SHORTCUTS: &[(&str, Action)] = {
+    const CTRL: u8 = 0x01;
+    const SHIFT: u8 = 0x02;
+    const ALT: u8 = 0x04;
+    const WIN: u8 = 0x08;
+    const fn a(mods: u8, key: u8) -> Action {
+        Action { kind: kind::KEY, code1: mods, code2: key }
+    }
+    &[
+        ("Copy", a(CTRL, 6)),
+        ("Cut", a(CTRL, 27)),
+        ("Paste", a(CTRL, 25)),
+        ("Undo", a(CTRL, 29)),
+        ("Redo", a(CTRL, 28)),
+        ("Select all", a(CTRL, 4)),
+        ("Save", a(CTRL, 22)),
+        ("Find", a(CTRL, 9)),
+        ("New tab", a(CTRL, 23)),
+        ("Close tab", a(CTRL, 26)),
+        ("Reopen tab", a(CTRL | SHIFT, 23)),
+        ("Switch window", a(ALT, 43)),
+        ("Close window", a(ALT, 61)),
+        ("Show desktop", a(WIN, 7)),
+        ("File Explorer", a(WIN, 8)),
+        ("Lock PC", a(WIN, 15)),
+        ("Screenshot", a(WIN | SHIFT, 22)),
+        ("Clipboard history", a(WIN, 25)),
+        ("Emoji", a(WIN, 55)),
+        ("Task Manager", a(CTRL | SHIFT, 41)),
+    ]
+};
 
 pub fn parse_keymap(data: &[u8]) -> Vec<Action> {
     data.as_chunks::<3>().0.iter().take(KEYS).map(|c| Action::from_bytes(c.as_slice())).collect()
@@ -927,11 +976,7 @@ pub fn picker() -> &'static [(&'static str, Vec<PickItem>)] {
         }
         let mut letters: Vec<PickItem> = keys(4..=29);
         letters.sort_by(|a, b| a.label.cmp(&b.label));
-        let mods = ["LCtrl", "LShift", "LAlt", "LWin", "RCtrl", "RShift", "RAlt", "RWin"]
-            .iter()
-            .enumerate()
-            .map(|(i, n)| PickItem { label: n.to_string(), action: Action { kind: kind::KEY, code1: 1 << i, code2: 0 } })
-            .collect();
+        let mods = MODIFIERS.iter().map(|&(bit, n)| PickItem { label: n.to_string(), action: Action { kind: kind::KEY, code1: bit, code2: 0 } }).collect();
         let functions = data()
             .functions
             .iter()
@@ -1027,7 +1072,7 @@ fn short_name(n: &str) -> String {
     }
 }
 
-/// Display name (official `M()`).
+/// Display name (official `M()`, but modifiers in the usual Windows order).
 pub fn label(a: &Action) -> String {
     match a.kind {
         kind::KEY => {
@@ -1037,7 +1082,7 @@ pub fn label(a: &Action) -> String {
             }
             let m = a.code1;
             let mut parts: Vec<String> = Vec::new();
-            for (bits, name) in [((m >> 2) & 1 | (m >> 6) & 1, "Alt"), ((m >> 1) & 1 | (m >> 5) & 1, "Shift"), (m & 1 | (m >> 4) & 1, "Ctrl"), ((m >> 3) & 1 | (m >> 7) & 1, "Win")] {
+            for (bits, name) in [(m & 0x11, "Ctrl"), (m & 0x88, "Win"), (m & 0x44, "Alt"), (m & 0x22, "Shift")] {
                 if bits != 0 {
                     parts.push(name.to_string());
                 }
@@ -1332,10 +1377,31 @@ mod tests {
         assert_eq!(label(&Action { kind: kind::KEY, code1: 0, code2: 82 }), "Up");
         assert_eq!(label(&Action { kind: kind::KEY, code1: 0, code2: 30 }), "1");
         assert_eq!(label(&Action { kind: kind::KEY, code1: 0, code2: 83 }), "Num Lock");
-        assert_eq!(label(&Action { kind: kind::KEY, code1: 0x03, code2: 4 }), "Shift+Ctrl+A");
+        assert_eq!(label(&Action { kind: kind::KEY, code1: 0x03, code2: 4 }), "Ctrl+Shift+A");
         assert_eq!(label(&Action { kind: kind::FUNCTION, code1: 255, code2: 1 }), "FN1");
         assert_eq!(label(&Action { kind: kind::MEDIA, code1: 233, code2: 0 }), "Vol+");
         assert_eq!(label(&Action { kind: kind::MACRO, code1: 0, code2: 0 }), "M1");
+    }
+
+    #[test]
+    fn shortcuts() {
+        // Ctrl+Shift+S as the official CB editor stores it.
+        let a = shortcut(0x01 | 0x02, 22);
+        assert_eq!(a, Action::from_bytes(&[16, 0x03, 22]));
+        assert_eq!((label(&a).as_str(), a.as_shortcut()), ("Ctrl+Shift+S", Some((3, 22))));
+        // Right-hand modifiers keep their own bits.
+        assert_eq!((shortcut(0x40, 8).as_shortcut(), label(&shortcut(0x40, 8)).as_str()), (Some((0x40, 8)), "Alt+E"));
+        // Plain keys, lone modifiers, unknown codes and other kinds are no shortcuts.
+        for a in [shortcut(0, 22), shortcut(1, 0), shortcut(1, 250), Action { kind: kind::MEDIA, code1: 233, code2: 4 }, macro_action(3)] {
+            assert_eq!(a.as_shortcut(), None, "{a:?}");
+        }
+        let text = |n| label(&SHORTCUTS.iter().find(|s| s.0 == n).unwrap().1);
+        assert_eq!(
+            ["Copy", "Paste", "Undo", "Task Manager", "Screenshot", "Switch window", "Close window", "Lock PC", "Emoji"].map(text),
+            ["Ctrl+C", "Ctrl+V", "Ctrl+Z", "Ctrl+Shift+Esc", "Win+Shift+S", "Alt+Tab", "Alt+F4", "Win+L", "Win+."]
+        );
+        assert!(SHORTCUTS.iter().all(|(n, a)| !n.is_empty() && a.as_shortcut().is_some()));
+        assert_eq!(MODIFIERS.iter().fold(0u8, |m, x| m | x.0), 0xFF);
     }
 
     #[test]

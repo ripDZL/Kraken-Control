@@ -143,6 +143,7 @@ impl Kraken {
             },
             n(self.light_presets.len() + self.light_presets2.len(), "lighting preset", "lighting presets"),
             n(self.profiles.len(), "saved profile", "saved profiles"),
+            n(self.agent.names.len(), "profile name", "profile names"),
             n(self.agent.rules.len(), "app rule", "app rules"),
         ]
         .join(", ")

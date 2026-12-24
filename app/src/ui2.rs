@@ -103,6 +103,10 @@ pub struct Gen2Panel {
     knob: [Option<u8>; 3],
     /// "Not tested on this keyboard" note dismissed (this session).
     untested_ok: bool,
+    /// Shortcut being put together on the Keymap page (modifier bits, HID key) and
+    /// the (layer, slot) it was started for; another key starts it afresh.
+    shortcut: (u8, u8),
+    shortcut_for: Option<(usize, usize)>,
     /// Knob action selected for remapping (index into `knob`).
     knob_sel: Option<usize>,
     draft: Option<Draft>,
@@ -238,6 +242,8 @@ impl Gen2Panel {
             body_at: Instant::now(),
             knob: [None; 3],
             untested_ok: false,
+            shortcut: (0, 0),
+            shortcut_for: None,
             knob_sel: None,
             draft: None,
             tab: Tab::Performance,
@@ -378,6 +384,7 @@ impl Gen2Panel {
         // Selection holds layout indices; another board may have fewer keys.
         let n = self.layout.len();
         self.selected.retain(|&i| i < n);
+        self.shortcut_for = None;
         self.slots = gen2::match_layout(self.layout, &s.factory[0]);
         let missing = self.slots.iter().filter(|s| s.is_none()).count();
         if missing > 0 {
@@ -633,7 +640,7 @@ impl Gen2Panel {
         self.macros != self.macros_synced
     }
 
-    fn dirty(&self) -> bool {
+    pub fn dirty(&self) -> bool {
         self.macros_dirty()
             || self.triggers_dirty()
             || !self.func_edits().is_empty()
@@ -730,12 +737,9 @@ impl Gen2Panel {
     }
 
     /// Keyboard pill and profile (header, right-to-left). Returns the pill.
-    pub fn device_info(&self, ui: &mut egui::Ui, switch: bool, compact: bool) -> egui::Response {
+    pub fn device_info(&self, ui: &mut egui::Ui, switch: bool, compact: bool, names: &store::AgentConfig) -> egui::Response {
         let p = pal();
-        let profile = self.snap.as_ref().map(|s| {
-            let i = s.profile as usize;
-            format!("Profile {}: {}", i + 1, gen2::PROFILE_NAMES.get(i).copied().unwrap_or("?"))
-        });
+        let profile = self.snap.as_ref().map(|s| names.profile_text(Some(s.board.name), s.profile));
         if let Some(t) = profile.as_ref().filter(|_| !compact) {
             ui.label(egui::RichText::new(t).color(p.muted));
         }
@@ -811,17 +815,18 @@ impl Gen2Panel {
         }
     }
 
-    fn profiles(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, "Profiles on the keyboard");
-        let cur = self.snap.as_ref().map(|s| s.profile);
-        let can = cur.is_some() && !self.busy && !self.dirty() && !self.demo;
-        for i in 0..gen2::PROFILES {
-            let b = egui::Button::new(format!("{}  {}", i + 1, gen2::PROFILE_NAMES[i as usize])).selected(cur == Some(i)).min_size(Vec2::new(150.0, 0.0));
-            if ui.add_enabled(can, b).clicked() && cur != Some(i) {
-                self.dev.send(Cmd::SelectProfile(i));
-            }
-        }
-        theme::help(ui, if self.dirty() { "Save or reload first to switch profiles." } else { "Each profile has its own keys, travel and lighting." });
+    /// Connected keyboard and its current profile, once read.
+    pub fn profile(&self) -> Option<(&'static str, u8)> {
+        self.snap.as_ref().map(|s| (s.board.name, s.profile))
+    }
+
+    /// Whether a profile switch can go out now.
+    pub fn can_switch_profile(&self) -> bool {
+        self.snap.is_some() && !self.busy && !self.dirty() && !self.demo
+    }
+
+    pub fn switch_profile(&self, i: u8) {
+        self.dev.send(Cmd::SelectProfile(i));
     }
 
     /// Content of the current page; the host draws header, menu and the shared Settings cards.
@@ -894,7 +899,7 @@ impl Gen2Panel {
                     });
                 }
             }
-            Tab::Profiles => theme::card(ui, |ui| self.profiles(ui)),
+            Tab::Profiles => {} // drawn by the host, which has the profile names
             Tab::Settings => theme::card(ui, |ui| {
                 theme::section(ui, "Keyboard");
                 self.settings(ui);
@@ -1018,9 +1023,9 @@ impl Gen2Panel {
             t.set_priority(k.priority.min(2));
         }
 
-        // Keymap: picker actions, factory actions, and advanced keys whose table entries hold such actions.
+        // Keymap: picker actions, shortcuts, factory actions, and advanced keys whose table entries hold such actions.
         let picker: Vec<Action> = gen2::picker().iter().flat_map(|(_, items)| items.iter().map(|i| i.action)).collect();
-        let safe = |a: &Action| *a == Action::default() || picker.contains(a) || factory.iter().any(|l| l.contains(a));
+        let safe = |a: &Action| *a == Action::default() || picker.contains(a) || a.as_shortcut().is_some() || factory.iter().any(|l| l.contains(a));
         let mt_ok = g.mt.len() == gen2::MT_LEN;
         let tgl_ok = g.tgl.len() == gen2::TGL_LEN;
         // Back-ups from before v0.13 carry no DKS table: those keys stay as they are.
@@ -1253,7 +1258,9 @@ impl Gen2Panel {
             let pad = unit * 0.06;
             let max_w = rect.width() - 2.0 * pad;
             let label_layer = if self.tab == Tab::Advanced { self.layer } else { 0 };
-            let label = slot.map(|s| gen2::label(&self.base_action_in(label_layer, s))).filter(|s| !s.is_empty()).unwrap_or_else(|| k.name.clone());
+            // A key that sends a shortcut keeps its printed name here; the Keymap page shows the shortcut.
+            let base = slot.map(|s| self.base_action_in(label_layer, s)).filter(|a| a.as_shortcut().is_none());
+            let label = base.map(|a| gen2::label(&a)).filter(|s| !s.is_empty()).unwrap_or_else(|| k.name.clone());
             let top_left = rect.left_top() + Vec2::splat(pad);
             match self.tab {
                 Tab::Performance => {
@@ -1280,7 +1287,6 @@ impl Gen2Panel {
                     }
                 }
                 Tab::Keymap => {
-                    fit_text(&painter, top_left, Align2::LEFT_TOP, &k.name, max_w, small, pal().muted);
                     let a = self.key_action(self.layer, i).unwrap_or_default();
                     let changed = self.factory_action(self.layer, i).is_some_and(|f| f != a);
                     let text = match gen2::label(&a) {
@@ -1288,7 +1294,20 @@ impl Gen2Panel {
                         t => t,
                     };
                     let color = if changed { pal().key_tag } else { pal().text };
-                    fit_text(&painter, rect.center() + Vec2::new(0.0, unit * 0.12), Align2::CENTER_CENTER, &text, max_w, big, color);
+                    if let Some((mods, key)) = a.as_shortcut() {
+                        // Modifiers above the key: a third line (the printed name) doesn't fit
+                        // on a 1u key, so that is in the tooltip and the editor title only.
+                        let mods = gen2::label(&gen2::shortcut(mods, 0));
+                        let key = gen2::label(&gen2::shortcut(0, key));
+                        fit_text(&painter, rect.center() + Vec2::new(0.0, 1.0), Align2::CENTER_BOTTOM, &mods, max_w + pad, small, color);
+                        fit_text(&painter, rect.center() - Vec2::new(0.0, 1.0), Align2::CENTER_TOP, &key, max_w, big, color);
+                    } else {
+                        fit_text(&painter, top_left, Align2::LEFT_TOP, &k.name, max_w, small, pal().muted);
+                        fit_text(&painter, rect.center() + Vec2::new(0.0, unit * 0.12), Align2::CENTER_CENTER, &text, max_w, big, color);
+                    }
+                    if slot.is_some() {
+                        let _ = r.clone().on_hover_text(format!("{} sends {}", k.name, if text == "—" { "nothing" } else { &text }));
+                    }
                 }
                 Tab::Advanced => {
                     fit_text(&painter, top_left, Align2::LEFT_TOP, &label, max_w, small, pal().key_legend);
@@ -1633,6 +1652,9 @@ impl Gen2Panel {
         });
         theme::help(ui, format!("Sends {}. Factory: {}. Pick a new action below.", name(&current), name(&factory)));
         ui.add_space(4.0);
+        if let Some(a) = self.shortcut_editor(ui, slot, current) {
+            self.keymap[self.layer][slot] = a;
+        }
         // The page scrolls; no inner scroll area, so the keyboard keeps its size.
         ui.scope(|ui| {
             for (cat, items) in gen2::picker() {
@@ -1648,6 +1670,68 @@ impl Gen2Panel {
                 });
             }
         });
+    }
+
+    /// "Shortcut" group of the Keymap page: modifiers + key on one key, and the
+    /// everyday ones ready made. Returns the action picked.
+    fn shortcut_editor(&mut self, ui: &mut egui::Ui, slot: usize, current: Action) -> Option<Action> {
+        let target = Some((self.layer, slot));
+        if self.shortcut_for != target {
+            self.shortcut_for = target;
+            // A key that already is a shortcut can be changed from there.
+            self.shortcut = current.as_shortcut().unwrap_or_default();
+        }
+        let mut picked = None;
+        egui::CollapsingHeader::new("Shortcuts").default_open(true).show(ui, |ui| {
+            theme::help(ui, "One press sends the whole combination. Choose at least one modifier and a key, or take a common one.");
+            ui.horizontal_wrapped(|ui| {
+                let (mods, key) = &mut self.shortcut;
+                let mut chips = |ui: &mut egui::Ui, bits: [(u8, &str); 4], tip: &str| {
+                    for (bit, name) in bits {
+                        let b = egui::Button::new(name).selected(*mods & bit != 0).min_size(Vec2::new(44.0, 24.0));
+                        if ui.add(b).on_hover_text(tip).clicked() {
+                            *mods ^= bit;
+                        }
+                    }
+                };
+                chips(ui, [(0x01, "Ctrl"), (0x08, "Win"), (0x04, "Alt"), (0x02, "Shift")], "Left-hand modifier");
+                ui.label(egui::RichText::new("Right:").color(pal().muted));
+                chips(ui, [(0x10, "Ctrl"), (0x80, "Win"), (0x40, "AltGr"), (0x20, "Shift")], "Right-hand modifier");
+                theme::wrap_for(ui, 150.0);
+                ui.label(egui::RichText::new("+").color(pal().muted));
+                let text = if *key == 0 { "Key".to_string() } else { macro_key_label(MacroKey::Key(*key)) };
+                egui::ComboBox::from_id_salt("shortcut_key").width(120.0).height(320.0).selected_text(text).show_ui(ui, |ui| {
+                    for (cat, items) in gen2::picker() {
+                        let keys: Vec<_> = items.iter().filter(|i| i.action.kind == gen2::kind::KEY && i.action.code1 == 0).collect();
+                        if !keys.is_empty() {
+                            ui.label(egui::RichText::new(*cat).color(pal().muted));
+                        }
+                        for i in keys {
+                            ui.selectable_value(key, i.action.code2, &i.label);
+                        }
+                    }
+                });
+                let a = gen2::shortcut(*mods, *key);
+                let ready = a.as_shortcut().is_some();
+                let text = if ready { format!("Use {}", gen2::label(&a)) } else { "Use shortcut".to_string() };
+                if theme::primary_button(ui, ready && a != current, &text).clicked() {
+                    picked = Some(a);
+                }
+            });
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                for (name, a) in gen2::SHORTCUTS {
+                    let b = egui::Button::new(*name).selected(*a == current).min_size(Vec2::new(40.0, 24.0));
+                    if ui.add(b).on_hover_text(gen2::label(a)).clicked() {
+                        picked = Some(*a);
+                    }
+                }
+            });
+        });
+        if let Some(sc) = picked.and_then(|a| a.as_shortcut()) {
+            self.shortcut = sc;
+        }
+        picked
     }
 
     // ------------------------------------------------------------ advanced keys
@@ -1878,8 +1962,8 @@ impl Gen2Panel {
                 theme::setting(ui, "Key", "", |ui| {
                     ui.label(theme::strong(key_name(*key)));
                 });
-                theme::setting(ui, "Tap", "Sent on a short tap. Starts as what the key sends now.", |ui| action_pick(ui, "mt_tap", tap));
-                theme::setting(ui, "Hold", "Sent while the key is held.", |ui| action_pick(ui, "mt_hold", hold));
+                theme::setting(ui, "Tap", "Sent on a short tap. Starts as what the key sends now.", |ui| action_pick(ui, "mt_tap", tap, true));
+                theme::setting(ui, "Hold", "Sent while the key is held.", |ui| action_pick(ui, "mt_hold", hold, true));
                 ui.spacing_mut().slider_width = theme::setting_slider_width(ui);
                 theme::setting(ui, "Hold time", "How long a press lasts before it counts as a hold.", |ui| {
                     ui.add(egui::Slider::new(hold_ms, 100..=1000).step_by(10.0).suffix(" ms"));
@@ -1890,7 +1974,7 @@ impl Gen2Panel {
                 theme::setting(ui, "Key", "", |ui| {
                     ui.label(theme::strong(key_name(*key)));
                 });
-                theme::setting(ui, "Toggles", "Starts as what the key sends now.", |ui| action_pick(ui, "tgl_action", action));
+                theme::setting(ui, "Toggles", "Starts as what the key sends now.", |ui| action_pick(ui, "tgl_action", action, false));
                 Some(("Create", key.is_some()))
             }
             Draft::MacroBind { .. } => None,
@@ -2365,8 +2449,9 @@ fn func_switch(ui: &mut egui::Ui, block: &mut [u8], field: func::Field, name: &s
     }
 }
 
-/// Picker for one action (same catalog as the Keymap tab).
-fn action_pick(ui: &mut egui::Ui, id: impl std::hash::Hash, action: &mut Action) {
+/// Picker for one action (same catalog as the Keymap tab). `shortcuts` also lists
+/// the common shortcuts: the official driver documents them for Mod Tap (L22724).
+fn action_pick(ui: &mut egui::Ui, id: impl std::hash::Hash, action: &mut Action, shortcuts: bool) {
     let text = match gen2::label(action) {
         t if t.is_empty() => "nothing".to_string(),
         t => t,
@@ -2376,6 +2461,12 @@ fn action_pick(ui: &mut egui::Ui, id: impl std::hash::Hash, action: &mut Action)
             ui.label(egui::RichText::new(*cat).color(pal().muted));
             for item in items {
                 ui.selectable_value(action, item.action, &item.label);
+            }
+        }
+        if shortcuts {
+            ui.label(egui::RichText::new("Shortcuts").color(pal().muted));
+            for (name, a) in gen2::SHORTCUTS {
+                ui.selectable_value(action, *a, format!("{name} ({})", gen2::label(a)));
             }
         }
     });
@@ -2648,7 +2739,7 @@ fn dks_editor(ui: &mut egui::Ui, dks: &mut Dks) {
         }
         ui.end_row();
         for (k, bind) in dks.binds.iter_mut().enumerate() {
-            action_pick(ui, ("dks_action", k), &mut bind.action);
+            action_pick(ui, ("dks_action", k), &mut bind.action, false);
             let active = bind.action.kind != 0;
             for stage in 0..4 {
                 // Inside an earlier, longer hold: nothing can start here.
@@ -2714,4 +2805,27 @@ fn fit_text(painter: &egui::Painter, anchor: egui::Pos2, align: Align2, text: &s
 
 fn ap_color(ap: f32) -> Color32 {
     theme::travel_color(ap)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Shortcuts from a back-up or an official export are kept; actions Kraken
+    /// never offers still go back to factory.
+    #[test]
+    fn import_keeps_shortcuts() {
+        let mut p = Gen2Panel::new(egui::Context::default(), true, false);
+        let slot = p.slots[12].unwrap() as usize; // F12
+        let sc = gen2::shortcut(0x01 | 0x02, 22);
+        let mut g = p.export_backup().unwrap();
+        g.keymap[0][slot] = [sc.kind, sc.code1, sc.code2];
+        g.keymap[1][slot] = [sc.kind, 0x40, 8];
+        let reset = p.slots[11].unwrap() as usize;
+        g.keymap[0][reset] = [gen2::kind::FUNCTION, 8, 0]; // keyboard-side function that is never offered
+        p.import_backup(&g).unwrap();
+        assert_eq!(p.keymap[0][slot], sc);
+        assert_eq!(p.keymap[1][slot], gen2::shortcut(0x40, 8));
+        assert_eq!(p.keymap[0][reset], p.snap.as_ref().unwrap().factory[0][reset]);
+    }
 }

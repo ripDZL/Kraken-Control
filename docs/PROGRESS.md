@@ -212,3 +212,10 @@
 - App: `Snapshot` / `Session` carry `&Board`; ui2 takes layout + knob from it (knob only from the official min fw), keyboard height from the layout, knob hidden without remapping, knob texts conditional, Highlight groups only if the board has the keys, "not tested" card with Got it. Demo `--g2board=`.
 - Screenshots (Xvfb): X60 Performance / Keymap / Lighting, A75 Master Keymap (F13, no knob), A75 Pro Keymap (Press: Mute), A75 Ultra unchanged.
 
+## 2026-12-23 (branch `dev`): shortcuts, profile names
+- Bundle re-read for gaps: Combination Keys editor (L24248-24299) = keymap entry `16, mask, HID`; colour byte `[12]` only 0 / 1 (per-key colours in firmware effects closed as not possible); profile names are browser-only.
+- dd-proto: `MODIFIERS`, `shortcut()`, `Action::as_shortcut()`, `SHORTCUTS` (20 common Windows ones); `label()` now Ctrl, Win, Alt, Shift order (was the official Alt, Shift, Ctrl, Win). Test `shortcuts`.
+- ui2: Keymap `shortcut_editor` (left / right modifier chips, key list, Use, common ones), two-line shortcut text on keycaps, tooltip "F12 sends ..."; Performance / Advanced show the printed key name for shortcut keys. `action_pick(.., shortcuts)` offers the common ones for Mod Tap only. Import accepts shortcuts (were reset to factory). First ui2 test: `import_keeps_shortcuts`.
+- Profile names: `AgentConfig::names` + `profile_name` / `set_profile_name` / `profile_text`, `store::default_profile_name` (official names on 2025 boards); `SlotState::board`; `App::profile_rows` for both boards (gen-2 Profiles card moved from ui2 to ui.rs); tray menu, tooltip (`CURRENT` mutex instead of wparam) and per-app rules use them; merged from back-ups. Demo mode no longer writes `agent.json`.
+- `theme::wrap_for` (combo boxes don't wrap in egui rows). Checked at 1180 and 960 wide, Dark Grey / Black-Plumb / Colour-blind Light.
+

@@ -18,6 +18,8 @@ Impl: `crates/dd-proto/src/gen2.rs`, `app/src/device2.rs`, `app/src/ui2.rs`. Dat
 - Type-specific extras Kraken doesn't have: side / logo light for type 102 (L15067) and 106 (logo effects filtered to value 2, L14522 / L14644); performance presets set RT press / release max 3.40 mm on types other than 101 / 102 (L19859-19861; Kraken has no presets).
 - Kraken: `gen2::BOARDS` (name, type, layout, knob press code + min fw, tested), `gen2::Layout::{K75, K75M, K65}` (X60P uses K65), data in `gen2-a75ultra.json` (`layout_k75m`, `layout_k65`; key names taken from K75 for the same code). Left out: FB63 / FB7B (no product name; FB7B has its own lighting rules) and dongles.
 
+- Profile names are browser-only in the official driver (`device_<id>_renameOneText` …, L25997-26002, ≤ 12 characters; defaults Default / Game / Office / Custom). Kraken keeps its own in `agent.json`.
+
 ## Transport
 - `sendReport(0, 64 bytes)` → report ID 0; Windows buffer 65 bytes `[0, payload]`.
 - One command in flight (`commandQueue`), next input report = reply; official races 1.5 s and returns `[]` on timeout.
@@ -55,6 +57,7 @@ Impl: `crates/dd-proto/src/gen2.rs`, `app/src/device2.rs`, `app/src/ui2.rs`. Dat
 
 ## Keymap entry `[type, code1, code2]`
 - 16 key (code1 = modifier mask, code2 = HID), 32/33 mouse, 48 consumer (code1 | code2<<8), 64 system, 112 macro, 144 DKS, 145 TGL, 146 MT, 147 RS, 148 SOCD, 149 OKS, 240 function (`240 255 n` = FN n).
+- Combination Keys (CB, L24248-24299): one key sends modifiers + a key, stored as a plain `16, mask, HID` entry in the keymap (no table). The editor wants at least one modifier and a key; mask = OR of `01 LCtrl, 02 LShift, 04 LAlt, 08 LWin, 10 RCtrl, 20 RShift, 40 RAlt, 80 RWin` (read back the same way, L12590-12680). The Mod Tap page documents combinations as its hold action (string 3015, L22724). Kraken: `gen2::shortcut` / `Action::as_shortcut`, Keymap › Shortcuts.
 - Hardware (FB3E fw 121): 95 matrix slots; slots 95–127 hold filler `F0+layer` ×3 (written back as read). Empty / transparent = `00 00 00`. Factory FN2 layer contains `240 8 0` (keyboard reset) — never offered in Kraken's picker. FN1 has `240 250..253 0` "BOARD SW" (profile keys).
 - Layout key → matrix slot: first unused slot of factory layer 0 (profile 0) with the same code (`K()`: plain HID, modifiers 224–231, FN1 255, FN2 254).
 
@@ -115,7 +118,7 @@ Impl: `crates/dd-proto/src/gen2.rs`, `app/src/device2.rs`, `app/src/ui2.rs`. Dat
 - Light point `[17]` bits 0–1 (`setLightPoint`, L2346; buttons L15063-15090): offered for device type 102 only, not the A75 Ultra (type 101). Not in Kraken.
 - Live colours: read `DE` at address 0, 384 B in 56 B chunks (`getKeyLight`, L729-738), 128 × RGB by matrix slot like the 0A table. The lighting page polls it every 300 ms while a built-in effect is on (L18955-18960). Read-only. Kraken: `Cmd::ReadLeds` (not packet-logged, no busy state), "Live view" card on the Lighting page; Kraken asks every 60 ms (300 ms looked choppy on hardware) and fades between reads.
 - No sleep / idle-off time anywhere in the bundle (the only "Sleep" is the system key, type 64).
-- Official lighting setter only ever writes `[12] = 0` (single colour) when a colour is chosen; never 1. Backlight off = brightness 0.
+- `[12]`: the effect / colour setters write 0 (single colour); the page's Color switch writes `on ? 0 : 1` (`setLightSingleColor`, L2801-2806, L14890), 1 = the effect's own colours. No other value is ever written and no effect but 0 (Custom) uses the per-key table, so firmware effects with per-key colours are not available (checked 2026-12-23). Backlight off = brightness 0.
 - Per-key colours (effect 0 "Custom"): cmd 0A read / 0B write, 128 × RGB at 512·profile (official writes 384 B).
 - Public info type bytes read `FF FF FF FF` on fw 121 (unset).
 

@@ -692,6 +692,14 @@ pub fn hint(text: &str) -> RichText {
     RichText::new(text).color(pal().muted)
 }
 
+/// In a wrapped row: starts the next line if a combo box about `width` wide
+/// doesn't fit on this one (egui wraps other widgets, not combo boxes).
+pub fn wrap_for(ui: &mut Ui, width: f32) {
+    if ui.available_size_before_wrap().x < width {
+        ui.end_row();
+    }
+}
+
 /// Muted helper line.
 pub fn help(ui: &mut Ui, text: impl Into<String>) {
     ui.label(RichText::new(text).small().color(pal().muted));

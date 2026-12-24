@@ -116,6 +116,8 @@ pub struct Session {
 
 /// Onboard slot state (firmware >= 81).
 pub struct SlotState {
+    /// Keyboard name, for the user's profile names.
+    pub board: &'static str,
     pub current: u8,
     pub count: u8,
 }
@@ -154,7 +156,8 @@ impl Session {
             return Err(io::Error::new(io::ErrorKind::Unsupported, "firmware has no onboard slots (needs 0.081+)"));
         }
         let count = self.slot_count().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "no slot count reply"))?;
-        Ok(SlotState { current: self.identity.profile_index, count })
+        let board = self.identity.model.map_or("", |m| m.name());
+        Ok(SlotState { board, current: self.identity.profile_index, count })
     }
 
     pub fn select_slot(&self, index: u8, count: u8) -> io::Result<()> {

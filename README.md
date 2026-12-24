@@ -61,7 +61,8 @@ product ID.
 - Lighting: effects, brightness, speed, colour, and per-key custom colours
   with highlight groups and patterns. Save lighting presets and switch between
   them with one click.
-- Profiles: switch, add and remove the keyboard's onboard profiles.
+- Profiles: name and switch the keyboard's onboard profiles (the original A75
+  can also add and remove them).
 - Tray agent: switches the onboard profile when an app comes to the front,
   can start with Windows; no window or graphics use while it runs.
 - Move to another PC: export every setting (keyboard and app) to one JSON
@@ -94,6 +95,8 @@ product ID.
 
 - Rapid Trigger off / on / continuous, top and bottom dead zones.
 - Four layers (Main, FN1–FN3) and the knob (press, turn left, turn right).
+- Shortcuts: one key sends a combination such as Ctrl+Shift+S; common ones are
+  ready to pick.
 - Advanced keys on any layer: SOCD pairs with priority, Rappy Snappy, One Key
   Switch, Mod Tap, Toggle and DKS (up to four actions at different depths of
   one key press).
