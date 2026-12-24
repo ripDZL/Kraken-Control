@@ -5,12 +5,14 @@ Notable changes to Kraken Control. Versions follow [Semantic Versioning](https:/
 ## Unreleased
 
 - **Shortcuts on one key (2025 boards):** Keymap › Shortcuts makes a key or a knob action send a combination such as Ctrl+Shift+S, on any layer. Build your own from any modifiers and a key, or pick a common one (Copy, Paste, Screenshot, Task Manager and more). Mod Tap can use the common ones too, and shortcuts set in the official driver now survive export and import.
+- **Keep profiles on this PC (2025 boards):** Profiles › Saved on this PC keeps as many copies of a whole profile as you like (travel, keymap, advanced keys, macros and their names, lighting, keyboard settings). Load one and press Save to keyboard, or use a copy to move a profile to another of the keyboard's four. Copies are part of the back-up file. On both boards, Replace and Delete now ask first.
 - **Name your profiles:** give each profile on the keyboard a name (Profiles page, both boards). Names show in the header, in the per-app rules and in the tray menu, and are part of the back-up file.
 - **More 2025 boards (experimental):** A75 Pro (2025), A75 Master (2025), X60 Future and X60 HE are detected and get their own key layout from the official driver (the X60's 64 keys, F13 on the A75 Master). Knob remapping on the A75 Pro (press = Mute), as in the official driver. Not tested on these keyboards yet: a note says so until dismissed; please send a log if something is off. Side and logo lights on the X60 Future are not supported.
 - **Per-app profiles on the 2025 A75 Ultra:** the tray agent now switches the 2025 board's profiles when an app comes to the front, as it does for the original A75. Rules are on the Profiles page, the tray agent and Start with Windows in Settings.
 - **Drag to select:** on the Performance page, drag a box across the keyboard to select every key it touches; hold Ctrl or Shift to add to the selection.
 - **Live key depth stays on:** Performance › Show live key depth is now on by default and remembered between starts (both boards), like the official driver's Performance tab. Before, it was off at every start, so pressed keys showed no depth until it was turned on again.
 - **Cleaner pages (original A75):** Keymap, Advanced keys and Lighting use the same labelled rows and cards as the 2025 board. Lighting gets highlight groups (WASD, arrows, F-keys, numbers, modifiers), and the knob editor has its own section.
+- **Fixed (2025 boards):** importing a back-up left out lighting presets saved since 0.13.0, and the result of an export or import, tray errors and "could not save settings" errors never showed in the status bar.
 
 ## [0.13.1] - 2026-11-14
 

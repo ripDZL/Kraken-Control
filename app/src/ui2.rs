@@ -205,6 +205,12 @@ const LIGHTING: &[func::Field] = &[
     func::LIGHT_DIRECTION,
 ];
 
+/// Whether a lighting preset's fields (`LIGHTING` order) are values the Lighting page
+/// can produce. Presets from before the direction setting have one field less.
+pub fn light_fields_ok(f: &[u8]) -> bool {
+    (f.len() == LIGHTING.len() || f.len() + 1 == LIGHTING.len()) && LIGHTING.iter().zip(f).all(|(field, v)| backup_value_ok(*field, *v))
+}
+
 impl Gen2Panel {
     /// `live_depth`: the saved "Show live key depth" (demo mode starts with it off unless `--live-depth`).
     pub fn new(ctx: egui::Context, demo: bool, live_depth: bool) -> Self {
@@ -374,7 +380,7 @@ impl Gen2Panel {
         self.set_status("Demo mode — no keyboard I/O", false);
     }
 
-    fn set_status(&mut self, s: impl Into<String>, err: bool) {
+    pub fn set_status(&mut self, s: impl Into<String>, err: bool) {
         self.status = s.into();
         self.status_is_error = err;
     }
@@ -810,7 +816,7 @@ impl Gen2Panel {
             Tab::Keymap => "Change what each key sends. Click a key, then pick its new action.",
             Tab::Advanced => "Give keys extra jobs: SOCD, Rappy Snappy and One Key Switch pairs, Mod Tap, Toggle, DKS and macros.",
             Tab::Lighting => "Changes show on the keyboard straight away. No need to save.",
-            Tab::Profiles => "Switch between the four profiles stored on the keyboard.",
+            Tab::Profiles => "Switch between the four profiles on the keyboard, keep copies on this PC, and switch automatically per app.",
             Tab::Settings => "Keyboard options, the look of the app and troubleshooting.",
         }
     }
@@ -818,6 +824,11 @@ impl Gen2Panel {
     /// Connected keyboard and its current profile, once read.
     pub fn profile(&self) -> Option<(&'static str, u8)> {
         self.snap.as_ref().map(|s| (s.board.name, s.profile))
+    }
+
+    /// Reading or writing the keyboard right now.
+    pub fn busy(&self) -> bool {
+        self.busy
     }
 
     /// Whether a profile switch can go out now.
@@ -2827,5 +2838,63 @@ mod tests {
         assert_eq!(p.keymap[0][slot], sc);
         assert_eq!(p.keymap[1][slot], gen2::shortcut(0x40, 8));
         assert_eq!(p.keymap[0][reset], p.snap.as_ref().unwrap().factory[0][reset]);
+    }
+
+    /// Every lighting preset the Lighting page can save must get through a back-up import.
+    #[test]
+    fn saved_light_presets_survive_import() {
+        let mut p = Gen2Panel::new(egui::Context::default(), true, false);
+        let mut presets = Vec::new();
+        for effect in 0..gen2::EFFECTS.len() as u8 {
+            func::set(&mut p.func, func::LIGHT_EFFECT, effect);
+            for (dir, _) in gen2::effect_directions(effect).into_iter().flatten() {
+                func::set(&mut p.func, func::LIGHT_DIRECTION, dir);
+                presets.push(LightPreset2 { name: format!("{effect}/{dir}"), board: "x".into(), fields: p.light_fields(), colors: p.colors.clone() });
+            }
+        }
+        // From before the direction setting: one field less.
+        let mut old = presets[0].clone();
+        old.fields.pop();
+        presets.push(old);
+        let n = presets.len();
+        let mut k = backup::Kraken { light_presets2: presets, ..Default::default() };
+        assert_eq!((backup::check_kraken(&mut k), k.light_presets2.len()), (Vec::<String>::new(), n));
+        // Values the page can't produce, or another shape, are still left out.
+        k.light_presets2.truncate(2);
+        k.light_presets2[0].fields[0] = gen2::EFFECTS.len() as u8;
+        k.light_presets2[1].fields.push(0);
+        assert_eq!((backup::check_kraken(&mut k).len(), k.light_presets2.len()), (1, 0));
+    }
+
+    /// A copy saved on this PC puts every page back, bit for bit, through the file format.
+    #[test]
+    fn loading_a_copy_restores_every_page() {
+        let mut p = Gen2Panel::new(egui::Context::default(), true, false);
+        assert!(!p.dirty());
+        let text = serde_json::to_string(&p.export_backup().unwrap()).unwrap();
+        let (t0, k0, f0, c0) = (p.triggers.clone(), p.keymap.clone(), p.func.clone(), p.colors.clone());
+        let (mt0, tgl0, dks0, m0) = (p.mt.clone(), p.tgl.clone(), p.dks.clone(), p.macros.clone());
+        for t in &mut p.triggers {
+            t.set_actuation_mm(3.1);
+            t.set_press_mm(1.23);
+            t.set_mode(RtMode::Off);
+            t.set_priority(2);
+        }
+        for l in &mut p.keymap {
+            l.iter_mut().for_each(|a| *a = gen2::shortcut(1, 6));
+        }
+        func::set(&mut p.func, func::LIGHT_EFFECT, 10);
+        func::set(&mut p.func, func::POLLING, 0);
+        p.colors.iter_mut().for_each(|c| *c = [1, 2, 3]);
+        p.mt.fill(0);
+        p.dks.fill(0);
+        p.macros[0].clear();
+        assert!(p.dirty());
+        let notes = p.import_backup(&serde_json::from_str(&text).unwrap()).unwrap();
+        assert_eq!(notes, Vec::<String>::new());
+        assert!(p.triggers.iter().zip(&t0).all(|(a, b)| a.0 == b.0));
+        assert!(p.keymap == k0 && p.func == f0 && p.colors == c0);
+        assert!(p.mt == mt0 && p.tgl == tgl0 && p.dks == dks0 && p.macros == m0);
+        assert!(!p.dirty(), "nothing left to save");
     }
 }

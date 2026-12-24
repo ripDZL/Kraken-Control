@@ -43,7 +43,8 @@ Current state and handoff. History is in PROGRESS.md.
 - `dev`: experimental support for A75 Pro (2025), A75 Master (2025), X60 Future, X60 HE (layouts from the official bundle; `gen2::BOARDS`). Nobody has tested them; user owns only the A75 Ultra (2025) and an original A75 Ultra. Bundle folder `Drunk Deer/gen2-bundle` was granted this session.
 
 ## Handoff (2026-12-23)
-- `dev`: shortcuts on one key (2025 boards) and profile names (both boards). Not hardware-tested; checks in TODO. The user's PC was still at b612a82 (exe of 2026-11-20): live key depth default, other 2025 boards and this work need `git pull` + build.
+- `dev`: shortcuts on one key (2025 boards), profile names (both boards; user built 6ae61b8: "looks good", not itemised), then profiles saved on this PC for the 2025 boards + two back-up fixes. Hardware checks in TODO.
+- User's build steps: `cd` to the repo, `Stop-Process -Name kraken-control -Force`, add `%USERPROFILE%\.cargo\bin` to PATH, `git pull origin dev`, `cargo build --release`.
 
 ## Next
 1. User tests on hardware: gen-1 live key depth (Performance) and knob (Keymap), then the v0.12.0 zip items still open.

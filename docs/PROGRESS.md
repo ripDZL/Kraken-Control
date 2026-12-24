@@ -218,4 +218,12 @@
 - ui2: Keymap `shortcut_editor` (left / right modifier chips, key list, Use, common ones), two-line shortcut text on keycaps, tooltip "F12 sends ..."; Performance / Advanced show the printed key name for shortcut keys. `action_pick(.., shortcuts)` offers the common ones for Mod Tap only. Import accepts shortcuts (were reset to factory). First ui2 test: `import_keeps_shortcuts`.
 - Profile names: `AgentConfig::names` + `profile_name` / `set_profile_name` / `profile_text`, `store::default_profile_name` (official names on 2025 boards); `SlotState::board`; `App::profile_rows` for both boards (gen-2 Profiles card moved from ui2 to ui.rs); tray menu, tooltip (`CURRENT` mutex instead of wparam) and per-app rules use them; merged from back-ups. Demo mode no longer writes `agent.json`.
 - `theme::wrap_for` (combo boxes don't wrap in egui rows). Checked at 1180 and 960 wide, Dark Grey / Black-Plumb / Colour-blind Light.
+- User 2026-12-23: 6ae61b8 built and running on Windows, "looks good" (not itemised; hardware checks stay open).
+
+## 2026-12-23 (branch `dev`): profiles on this PC for the 2025 boards
+- `saved.rs`: `saved-profiles.json` in the data dir (compact JSON list of `Saved { name, keyboard: backup::Gen2, macro_names }`, ~20 KB each; own file because `state.json` is rewritten on every small change). Read on demand, only names cached. A damaged file is an error, never overwritten.
+- ui.rs `saved_card` replaces the gen-1 `profiles` card for both boards: Load / Replace / Delete (the last two ask first, `SavedAct`), Save a copy. Gen-2 load goes through `import_backup` (same checks), macro names follow. In the back-up's Kraken part (`saved`), merged on import.
+- Fixed: `check_gen2_light_fields` wanted 7 fields, presets have 8 since the direction setting (0.13.0), so back-up imports dropped them; now `ui2::light_fields_ok` next to `LIGHTING`.
+- Fixed: export / import / tray / settings-save messages used the gen-1 status and were invisible with a 2025 board shown; `set_page_status`. Demo mode no longer writes `state.json`.
+- Tests: `saved::*`, `loading_a_copy_restores_every_page`, `saved_light_presets_survive_import` (failed before the fix).
 

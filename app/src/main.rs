@@ -12,6 +12,7 @@ mod log;
 mod mem;
 mod raster;
 mod store;
+mod saved;
 mod soft;
 mod sys;
 mod theme;

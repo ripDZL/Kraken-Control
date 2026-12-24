@@ -13,6 +13,7 @@ use dd_proto::{Identity, KeyAction, KeyDef, Keymap, Layer, Model, SLOTS};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
 use crate::backup;
+use crate::saved::{self, Saved};
 use crate::device::{self, Cmd, Event, Snapshot, TravelSet, Values};
 use crate::store::{self, AgentConfig, AppRule, LightPreset1, Profile, Store};
 use crate::sys;
@@ -85,6 +86,13 @@ pub struct App {
     /// Pair being built on the Pairs tab: kind and first key.
     pick: Option<(PairMode, Option<u8>)>,
     new_profile_name: String,
+    /// Name and keyboard of the 2025-board copies on this PC; `None` until the
+    /// Profiles page first needs them. The copies stay in their file.
+    saved2: Option<Vec<(String, &'static str)>>,
+    /// Demo mode keeps its copies here, never in the user's file.
+    saved2_demo: Vec<Saved>,
+    /// Replace / Delete of a saved copy waiting for a second click.
+    saved_ask: Option<SavedAct>,
     /// `--demo`: fake connected A75 Master, no device I/O.
     demo: bool,
     /// Window icon, also shown in the header.
@@ -181,6 +189,9 @@ impl App {
             layer: Layer::Default,
             pick: None,
             new_profile_name: String::new(),
+            saved2: None,
+            saved2_demo: Vec::new(),
+            saved_ask: None,
             demo,
             icon: crate::icon::rgba(64).map(|rgba| {
                 egui_ctx.load_texture("kraken", egui::ColorImage::from_rgba_unmultiplied([64, 64], &rgba), egui::TextureOptions::LINEAR)
@@ -514,8 +525,11 @@ impl App {
     }
 
     fn persist(&mut self) {
+        if self.demo || self.gen2.is_demo() {
+            return; // demo edits must not end up in the user's own settings
+        }
         if let Err(e) = self.store.save() {
-            self.set_status(format!("Could not save app state: {e}"), true);
+            self.set_page_status(format!("Could not save app state: {e}"), true);
         }
     }
 
@@ -1090,59 +1104,219 @@ impl App {
         theme::help(ui, help);
     }
 
-    fn profiles(&mut self, ui: &mut egui::Ui) {
+    // ------------------------------------------------- saved on this PC
+
+    /// "Saved on this PC" card (Profiles page, both boards).
+    fn saved_card(&mut self, ui: &mut egui::Ui) {
+        let gen2 = self.board == Board::Gen2;
+        if gen2 && self.gen2.profile().is_none() {
+            return; // copies belong to a keyboard; which one isn't known yet
+        }
         theme::section(ui, "Saved on this PC");
-        theme::help(ui, "Copies of your settings kept on this computer. Load one, then press Save to keyboard.");
-        let mut load = None;
-        let mut delete = None;
-        for (i, p) in self.store.profiles.iter().enumerate().filter(|(_, p)| p.model == self.model) {
-            ui.horizontal(|ui| {
-                if ui.button("Load").clicked() {
-                    load = Some(i);
+        theme::help(
+            ui,
+            if gen2 {
+                "Copies of everything on the keyboard pages, as many as you like. Load one, check the pages, then press Save to keyboard. To copy a profile to another one: save it here, switch, load it."
+            } else {
+                "Copies of your settings kept on this computer. Load one, then press Save to keyboard."
+            },
+        );
+        let names = self.saved_names();
+        let can_load = !(gen2 && self.gen2.busy());
+        let mut act = None;
+        if !names.is_empty() {
+            egui::Grid::new("saved_rows").num_columns(2).min_col_width(200.0).spacing([12.0, 8.0]).show(ui, |ui| {
+                for name in &names {
+                    ui.label(name);
+                    ui.horizontal(|ui| match &self.saved_ask {
+                        Some(ask) if ask.name() == name => {
+                            let (question, yes) = match ask {
+                                SavedAct::Replace(_) => ("Replace with what the pages show now?", "Replace"),
+                                _ => ("Delete this copy?", "Delete"),
+                            };
+                            ui.label(question);
+                            if ui.button(yes).clicked() {
+                                act = self.saved_ask.clone();
+                            }
+                            if ui.button("Cancel").clicked() {
+                                act = Some(SavedAct::Cancel);
+                            }
+                        }
+                        _ => {
+                            if ui.add_enabled(can_load, egui::Button::new("Load")).clicked() {
+                                act = Some(SavedAct::Load(name.clone()));
+                            }
+                            if ui.button("Replace").on_hover_text("Overwrite this copy with what the pages show now").clicked() {
+                                act = Some(SavedAct::Ask(Box::new(SavedAct::Replace(name.clone()))));
+                            }
+                            if ui.button("Delete").clicked() {
+                                act = Some(SavedAct::Ask(Box::new(SavedAct::Delete(name.clone()))));
+                            }
+                        }
+                    });
+                    ui.end_row();
                 }
-                if ui.small_button("x").on_hover_text("Delete profile").clicked() {
-                    delete = Some(i);
-                }
-                ui.label(&p.name);
             });
-        }
-        if let Some(i) = load {
-            let p = self.store.profiles[i].clone();
-            self.travel.ap.copy_from_slice(&p.ap);
-            self.travel.ds.copy_from_slice(&p.ds);
-            self.travel.us.copy_from_slice(&p.us);
-            self.flags = p.flags;
-            // Profiles from before pair support carry no tables: keep the current ones.
-            if !p.lw.is_empty() {
-                self.lw = p.lw;
-            }
-            if !p.rdt.is_empty() {
-                self.rdt = p.rdt;
-            }
-            self.match_mode = p.match_mode;
-            self.lw_replace = p.lw_replace;
-            self.keymap_dirty |= self.keymap != p.keymap;
-            self.keymap = p.keymap;
-            self.set_status(format!("Loaded profile '{}' (not yet saved to keyboard)", p.name), false);
-        }
-        if let Some(i) = delete {
-            self.store.profiles.remove(i);
-            self.persist();
+            ui.add_space(4.0);
         }
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.new_profile_name).hint_text(theme::hint("New profile name")).desired_width(130.0));
+            let field = egui::TextEdit::singleline(&mut self.new_profile_name).hint_text(theme::hint("Name, e.g. FPS")).char_limit(saved::NAME_MAX);
+            let r = ui.add_sized([200.0, 24.0], field);
             let name = self.new_profile_name.trim().to_string();
-            if ui.add_enabled(!name.is_empty(), egui::Button::new("Save")).clicked() {
-                let p = self.working_profile(name.clone());
-                match self.store.profiles.iter_mut().find(|q| q.name == name && q.model == self.model) {
-                    Some(q) => *q = p,
-                    None => self.store.profiles.push(p),
-                }
+            let exists = names.contains(&name);
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !exists;
+            let b = egui::Button::new(if exists { "Replace copy" } else { "Save a copy" });
+            if ui.add_enabled(!name.is_empty(), b).clicked() || (enter && !name.is_empty()) {
+                act = Some(SavedAct::Replace(name));
                 self.new_profile_name.clear();
-                self.persist();
-                self.set_status(format!("Profile '{name}' saved"), false);
             }
         });
+        if let Some(a) = act {
+            self.saved_act(a);
+        }
+    }
+
+    /// Names of the copies for the keyboard shown.
+    fn saved_names(&mut self) -> Vec<String> {
+        if self.board == Board::Gen1 {
+            return self.store.profiles.iter().filter(|p| p.model == self.model).map(|p| p.name.clone()).collect();
+        }
+        let Some((board, _)) = self.gen2.profile() else { return Vec::new() };
+        if self.saved2.is_none() {
+            let list = self.saved2_load();
+            if let Err(e) = &list {
+                self.set_page_status(format!("Could not read the profiles saved on this PC: {e}"), true);
+            }
+            self.saved2_index(&list.unwrap_or_default());
+        }
+        self.saved2.iter().flatten().filter(|(_, b)| *b == board).map(|(n, _)| n.clone()).collect()
+    }
+
+    fn saved2_load(&self) -> std::io::Result<Vec<Saved>> {
+        if self.gen2.is_demo() {
+            return Ok(self.saved2_demo.clone());
+        }
+        saved::load(&saved::path())
+    }
+
+    fn saved2_store(&mut self, list: Vec<Saved>) -> std::io::Result<()> {
+        if !self.gen2.is_demo() {
+            saved::save(&saved::path(), &list)?;
+        }
+        self.saved2_index(&list);
+        if self.gen2.is_demo() {
+            self.saved2_demo = list;
+        }
+        Ok(())
+    }
+
+    fn saved2_index(&mut self, list: &[Saved]) {
+        let known = |b: &str| gen2::BOARDS.iter().find(|k| k.name == b).map(|k| k.name);
+        self.saved2 = Some(list.iter().filter_map(|s| Some((s.name.clone(), known(&s.keyboard.board)?))).collect());
+    }
+
+    /// Status line of the board whose pages are shown: for everything that isn't
+    /// news from the original board itself (`set_status` alone is invisible while
+    /// a 2025 board is shown).
+    fn set_page_status(&mut self, text: impl Into<String>, error: bool) {
+        match self.board {
+            Board::Gen1 => self.set_status(text, error),
+            Board::Gen2 => self.gen2.set_status(text, error),
+        }
+    }
+
+    fn saved_act(&mut self, act: SavedAct) {
+        self.saved_ask = None;
+        if let SavedAct::Ask(a) = act {
+            self.saved_ask = Some(*a);
+            return;
+        }
+        let r = match self.board {
+            Board::Gen1 => Ok(self.saved_act1(act)),
+            Board::Gen2 => self.saved_act2(act),
+        };
+        match r {
+            Ok(Some(text)) => self.set_page_status(text, false),
+            Ok(None) => {}
+            Err(e) => self.set_page_status(e, true),
+        }
+    }
+
+    /// Original A75: copies live in `state.json`.
+    fn saved_act1(&mut self, act: SavedAct) -> Option<String> {
+        let find = |s: &Store, name: &str, model| s.profiles.iter().position(|p| p.name == name && p.model == model);
+        match act {
+            SavedAct::Load(name) => {
+                let p = self.store.profiles[find(&self.store, &name, self.model)?].clone();
+                self.travel.ap.copy_from_slice(&p.ap);
+                self.travel.ds.copy_from_slice(&p.ds);
+                self.travel.us.copy_from_slice(&p.us);
+                self.flags = p.flags;
+                // Profiles from before pair support carry no tables: keep the current ones.
+                if !p.lw.is_empty() {
+                    self.lw = p.lw;
+                }
+                if !p.rdt.is_empty() {
+                    self.rdt = p.rdt;
+                }
+                self.match_mode = p.match_mode;
+                self.lw_replace = p.lw_replace;
+                self.keymap_dirty |= self.keymap != p.keymap;
+                self.keymap = p.keymap;
+                Some(format!("Loaded '{name}'. Press Save to keyboard to use it"))
+            }
+            SavedAct::Replace(name) => {
+                let p = self.working_profile(name.clone());
+                match find(&self.store, &name, self.model) {
+                    Some(i) => self.store.profiles[i] = p,
+                    None => self.store.profiles.push(p),
+                }
+                self.persist();
+                Some(format!("Saved '{name}' on this PC"))
+            }
+            SavedAct::Delete(name) => {
+                self.store.profiles.remove(find(&self.store, &name, self.model)?);
+                self.persist();
+                Some(format!("Deleted '{name}'"))
+            }
+            SavedAct::Ask(_) | SavedAct::Cancel => None,
+        }
+    }
+
+    /// 2025 boards: copies live in their own file, in the back-up format, and go
+    /// through the same checks as an import when loaded.
+    fn saved_act2(&mut self, act: SavedAct) -> Result<Option<String>, String> {
+        let Some((board, profile)) = self.gen2.profile() else { return Ok(None) };
+        if matches!(act, SavedAct::Ask(_) | SavedAct::Cancel) {
+            return Ok(None);
+        }
+        let mut list = self.saved2_load().map_err(|e| format!("Could not read the profiles saved on this PC: {e}"))?;
+        let text = match act {
+            SavedAct::Load(name) => {
+                let Some(s) = list.into_iter().find(|s| s.is(board, &name)) else { return Err(format!("'{name}' is no longer there")) };
+                let notes = self.gen2.import_backup(&s.keyboard)?;
+                if !s.keyboard.macros.is_empty() {
+                    saved::set_macro_names(&mut self.store.macro_names, board, profile, &s.macro_names);
+                    self.persist();
+                }
+                let notes = if notes.is_empty() { String::new() } else { format!(" ({})", notes.join("; ")) };
+                let next = if self.gen2.dirty() { ". Press Save to keyboard to use it" } else { ": the keyboard already has these settings" };
+                return Ok(Some(format!("Loaded '{name}'{next}{notes}")));
+            }
+            SavedAct::Replace(name) => {
+                let Some(keyboard) = self.gen2.export_backup() else { return Ok(None) };
+                let macro_names = saved::macro_names(&self.store.macro_names, board, profile);
+                saved::put(&mut list, Saved { name: name.clone(), keyboard, macro_names });
+                format!("Saved '{name}' on this PC")
+            }
+            SavedAct::Delete(name) => {
+                list.retain(|s| !s.is(board, &name));
+                format!("Deleted '{name}'")
+            }
+            SavedAct::Ask(_) | SavedAct::Cancel => return Ok(None),
+        };
+        self.saved2_store(list).map_err(|e| format!("Could not save on this PC: {e}"))?;
+        Ok(Some(text))
     }
 
     /// Everything on the gen-1 keyboard pages as shown now (unsaved edits included).
@@ -1791,8 +1965,8 @@ impl App {
 
     fn start_agent(&mut self) {
         match sys::spawn_self(&["--agent"]) {
-            Ok(()) => self.set_status("Tray agent started", false),
-            Err(e) => self.set_status(format!("Could not start tray agent: {e}"), true),
+            Ok(()) => self.set_page_status("Tray agent started", false),
+            Err(e) => self.set_page_status(format!("Could not start tray agent: {e}"), true),
         }
         // Its window appears a moment later; re-check on the next tick.
         self.agent_checked = Some(Instant::now() - Duration::from_millis(700));
@@ -1804,7 +1978,7 @@ impl App {
         }
         match self.agent_cfg.save() {
             Ok(()) => self.agent_cfg_stamp = AgentConfig::stamp(),
-            Err(e) => self.set_status(format!("Could not save agent settings: {e}"), true),
+            Err(e) => self.set_page_status(format!("Could not save agent settings: {e}"), true),
         }
         if self.agent_cfg.auto_switch && !self.agent_running {
             self.start_agent();
@@ -1848,7 +2022,7 @@ impl App {
                         self.start_agent();
                     }
                 }
-                Err(e) => self.set_status(format!("Start with Windows: {e}"), true),
+                Err(e) => self.set_page_status(format!("Start with Windows: {e}"), true),
             }
         }
 
@@ -1945,6 +2119,28 @@ impl App {
         theme::help(ui, "Kraken Control itself never switches profiles; only the tray agent does.");
         if self.agent_cfg.auto_switch && !self.agent_running {
             theme::note(ui, "Per-app switching needs the tray agent running (Settings › Tray and startup).");
+        }
+    }
+}
+
+/// What the user did with a copy saved on this PC (by name).
+#[derive(Clone)]
+enum SavedAct {
+    Load(String),
+    /// Save under this name, replacing a copy that has it.
+    Replace(String),
+    Delete(String),
+    /// Ask first.
+    Ask(Box<SavedAct>),
+    Cancel,
+}
+
+impl SavedAct {
+    fn name(&self) -> &str {
+        match self {
+            SavedAct::Load(n) | SavedAct::Replace(n) | SavedAct::Delete(n) => n,
+            SavedAct::Ask(a) => a.name(),
+            SavedAct::Cancel => "",
         }
     }
 }
@@ -2082,7 +2278,7 @@ impl App {
                 if ui.button("Restart now").clicked() {
                     match sys::spawn_self(&["--restarted"]) {
                         Ok(()) => std::process::exit(0),
-                        Err(e) => self.set_status(format!("Could not restart: {e}"), true),
+                        Err(e) => self.set_page_status(format!("Could not restart: {e}"), true),
                     }
                 }
             });
@@ -2138,7 +2334,7 @@ impl App {
                 if let Some(n) = self.slots {
                     theme::card(ui, |ui| self.slot_selector(ui, n));
                 }
-                theme::card(ui, |ui| self.profiles(ui));
+                theme::card(ui, |ui| self.saved_card(ui));
                 theme::card(ui, |ui| self.per_app(ui));
                 theme::card(ui, |ui| self.backup_card(ui));
                 return;
@@ -2199,6 +2395,7 @@ impl App {
             if page == Tab::Profiles {
                 if self.gen2.profile().is_some() {
                     theme::card(ui, |ui| self.gen2_profiles(ui));
+                    theme::card(ui, |ui| self.saved_card(ui));
                 }
                 theme::card(ui, |ui| self.per_app(ui));
                 theme::card(ui, |ui| self.backup_card(ui));
@@ -2412,7 +2609,7 @@ impl App {
                     let (keyboard, kraken) = (file.keyboard.is_some(), file.kraken.is_some());
                     self.backup_pending = Some(PendingImport { path, file, keyboard, kraken });
                 }
-                Err(e) => self.set_status(e, true),
+                Err(e) => self.set_page_status(e, true),
             }
         }
     }
@@ -2428,6 +2625,11 @@ impl App {
             }))),
             Board::Gen1 => None,
         };
+        // The rest is still worth exporting if this file can't be read, but say so.
+        let (saved, missing) = match self.saved2_load() {
+            Ok(s) => (s, String::new()),
+            Err(e) => (Vec::new(), format!(", without the profiles saved on this PC ({e})")),
+        };
         let kraken = backup::Kraken {
             theme: self.store.settings.theme,
             font: self.store.settings.font,
@@ -2437,15 +2639,16 @@ impl App {
             profiles: self.store.profiles.clone(),
             agent: self.agent_cfg.clone(),
             macro_names: self.store.macro_names.clone(),
+            saved,
         };
         let what = if keyboard.is_some() { "keyboard and Kraken settings" } else { "Kraken settings (no keyboard connected)" };
         let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         match backup::write(path, &backup::new_file(keyboard, Some(kraken))) {
             Ok(()) => {
                 crate::log::line(format!("exported {what} to {}", path.display()));
-                self.set_status(format!("Exported {what} to {name}"), false);
+                self.set_page_status(format!("Exported {what} to {name}{missing}"), !missing.is_empty());
             }
-            Err(e) => self.set_status(format!("Couldn't save {name}: {e}"), true),
+            Err(e) => self.set_page_status(format!("Couldn't save {name}: {e}"), true),
         }
     }
 
@@ -2507,7 +2710,7 @@ impl App {
         if p.kraken {
             if let Some(mut k) = p.file.kraken {
                 notes.extend(backup::check_kraken(&mut k));
-                self.merge_kraken(ctx, k);
+                notes.extend(self.merge_kraken(ctx, k));
                 done.push("Kraken settings");
             }
         }
@@ -2519,11 +2722,13 @@ impl App {
         if !notes.is_empty() {
             msg.push_str(&format!(" ({})", notes.join("; ")));
         }
-        self.set_status(msg, done.is_empty());
+        self.set_page_status(msg, done.is_empty());
     }
 
     /// Kraken settings from a back-up: same-named presets / profiles / app rules are replaced.
-    fn merge_kraken(&mut self, ctx: &egui::Context, k: backup::Kraken) {
+    /// Returns a note about anything that couldn't be added.
+    fn merge_kraken(&mut self, ctx: &egui::Context, k: backup::Kraken) -> Option<String> {
+        let mut note = None;
         if k.theme != theme::current() || k.font != self.store.settings.font {
             theme::apply(ctx, k.theme, k.font);
         }
@@ -2551,6 +2756,15 @@ impl App {
                 None => self.store.profiles.push(p),
             }
         }
+        if !k.saved.is_empty() {
+            let r = self.saved2_load().and_then(|mut list| {
+                k.saved.into_iter().for_each(|s| saved::put(&mut list, s));
+                self.saved2_store(list)
+            });
+            if let Err(e) = r {
+                note = Some(format!("saved profiles not added: {e}"));
+            }
+        }
         self.agent_cfg.auto_switch = k.agent.auto_switch;
         self.agent_cfg.default_slot = k.agent.default_slot;
         for n in &k.agent.names {
@@ -2564,6 +2778,7 @@ impl App {
         }
         self.persist();
         self.save_agent_cfg();
+        note
     }
 }
 

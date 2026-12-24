@@ -63,6 +63,8 @@ product ID.
   them with one click.
 - Profiles: name and switch the keyboard's onboard profiles (the original A75
   can also add and remove them).
+- Profiles saved on the PC: keep as many as you like; load one, then Save to
+  keyboard.
 - Tray agent: switches the onboard profile when an app comes to the front,
   can start with Windows; no window or graphics use while it runs.
 - Move to another PC: export every setting (keyboard and app) to one JSON
@@ -89,7 +91,6 @@ product ID.
 - Knob: set what turning, pressing and press-and-turn do.
 - Last Win and Release Dual-Trigger key pairs.
 - Default, Fn and Fn2 layers.
-- Profiles saved on the PC: load one, then Save to keyboard.
 
 **A75 Ultra (2025)**
 

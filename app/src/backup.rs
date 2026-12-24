@@ -11,6 +11,7 @@ use std::io;
 use std::path::Path;
 
 use dd_proto::catalog::CATEGORIES;
+use dd_proto::gen2;
 use dd_proto::knob::KnobMap;
 use dd_proto::led;
 use dd_proto::packets::Travel;
@@ -130,6 +131,9 @@ pub struct Kraken {
     /// Gen-2 macro names.
     #[serde(default)]
     pub macro_names: Vec<crate::store::MacroName>,
+    /// Profiles saved on this PC (2025 boards).
+    #[serde(default)]
+    pub saved: Vec<crate::saved::Saved>,
 }
 
 impl Kraken {
@@ -142,7 +146,7 @@ impl Kraken {
                 None => format!("{} theme", self.theme.name()),
             },
             n(self.light_presets.len() + self.light_presets2.len(), "lighting preset", "lighting presets"),
-            n(self.profiles.len(), "saved profile", "saved profiles"),
+            n(self.profiles.len() + self.saved.len(), "saved profile", "saved profiles"),
             n(self.agent.names.len(), "profile name", "profile names"),
             n(self.agent.rules.len(), "app rule", "app rules"),
         ]
@@ -487,14 +491,21 @@ pub fn check_kraken(k: &mut Kraken) -> Vec<String> {
         let factory = Keymap::factory(p.model);
         check_gen1_profile(p, &factory, &p.model.layout()).is_ok()
     });
-    if k.profiles.len() < before {
-        notes.push(format!("{} incomplete, left out", plural(before - k.profiles.len(), "saved profile", "saved profiles")));
+    let before2 = k.saved.len();
+    // Values are checked when a copy is loaded into the pages; here only that it can be.
+    k.saved.retain(|s| {
+        let g = &s.keyboard;
+        !s.name.trim().is_empty() && g.keys.len() == gen2::KEYS && g.keymap.len() == 4 && g.keymap.iter().all(|l| l.len() == gen2::KEYS)
+    });
+    let left_out = before - k.profiles.len() + before2 - k.saved.len();
+    if left_out > 0 {
+        notes.push(format!("{} incomplete, left out", plural(left_out, "saved profile", "saved profiles")));
     }
     for p in &mut k.light_presets {
         check_lighting1(&mut p.light);
     }
     let before = k.light_presets2.len();
-    k.light_presets2.retain(|p| p.colors.len() <= 512 && check_gen2_light_fields(&p.fields));
+    k.light_presets2.retain(|p| p.colors.len() <= 512 && crate::ui2::light_fields_ok(&p.fields));
     if k.light_presets2.len() < before {
         notes.push(format!("{} not valid, left out", plural(before - k.light_presets2.len(), "lighting preset", "lighting presets")));
     }
@@ -505,12 +516,6 @@ pub fn check_kraken(k: &mut Kraken) -> Vec<String> {
     k.agent.rules.retain(|r| !r.exe.is_empty());
     k.agent.default_slot = k.agent.default_slot.map(|s| s.min(rtp::MAX_SLOTS - 1));
     notes
-}
-
-/// Gen-2 lighting preset fields, in `ui2::LIGHTING` order:
-/// effect, brightness, speed (inverted), multi, R, G, B.
-pub fn check_gen2_light_fields(f: &[u8]) -> bool {
-    f.len() == 7 && (f[0] as usize) < dd_proto::gen2::EFFECTS.len() && f[1] <= 100 && f[2] <= 4 && f[3] <= 1
 }
 
 #[cfg(test)]

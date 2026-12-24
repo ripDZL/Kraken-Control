@@ -54,6 +54,8 @@
 - [ ] Hardware (2025 A75 Ultra, `dev`): tray menu lists Profile 1-4 with the current one ticked; picking one switches; a rule switches when its app comes to the front (log `agent: <exe> -> profile N`); with the UI open, the UI follows the switch (log `gen2: profile changed to N`) and no "keyboard busy" errors.
 - [x] Gen-2 shortcuts = official Combination Keys (2026-12-23, `dev`; demo-tested).
 - [ ] Hardware (A75 Ultra 2025, `dev`): Keymap > a key > Shortcuts > Copy, Save -> "verified by read-back", key copies; own combination with Shift / Win; AltGr; a shortcut on a knob turn (official editor only binds keys, so unproven); shortcut as Mod Tap hold.
+- [x] Saved on this PC for the 2025 boards (2026-12-23, `dev`; round trip unit-tested, UI demo-tested).
+- [ ] Hardware (A75 Ultra 2025, `dev`): save a copy, switch to another profile, load it, Save to keyboard -> all tables "verified by read-back", keys / macros / lighting as in the first profile; copy still there after restart. Export / import with a 2025 board: status bar shows the result.
 - [x] Profile names, both boards (2026-12-23, `dev`; demo-tested, tray part compiles for Windows).
 - [ ] Windows (`dev`): name a profile -> tray menu and tooltip show it (also with `&`), per-app rule lists it, name kept after restart; UI and tray agent from the same build (an older agent drops names when it saves its settings).
 - [x] Other gen-2 boards (2026-12-08, `dev`): FB5C A75 Pro (2025), FB5E A75 Master (2025, K75M), FB50 X60 Future, FB42 X60 HE (K65) from the bundle's device table + layouts; demo `--g2board=pro|master|x60|x60he`. No hardware to test.
@@ -82,7 +84,7 @@
 - [x] Gen-2: macros (Advanced keys > Macros: record / edit / put on a key; 2026-11-11, demo-tested).
 - [ ] Hardware (A75 Ultra 2025): log line at connect (no `macro block not readable`); record a macro, Save -> `Saved macros (verified by read-back)`, key plays it; Reload keeps it on the same M number; macro made in the official driver shows up; Win / right-hand modifiers picked by hand play correctly.
 - [x] Macro names (2026-11-13, local `dev`): `state.json` `macro_names` per board / profile / id, editor name field, list column, in back-up Kraken part. FN-layer binds done too.
-- [ ] Macros: mouse steps, repeat count (official never writes anything but 1).
+- [x] Macros: mouse steps, repeat count: left out. The official writer has no working mouse step (it would store buttons 0-3 as key steps, and its reader stops at code 0; L2914-2949, L2970-2973) and never writes a repeat count but 1.
 - [x] Gen-2: light direction + live LED preview done (v0.13.0); light position = type 102 only, sleep time not in the bundle (not applicable).
 - [x] Gen-2: import the official driver's config export (v0.13.0).
 
