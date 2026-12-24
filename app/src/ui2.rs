@@ -2612,7 +2612,7 @@ fn macro_editor(ui: &mut egui::Ui, e: &mut MacroEdit, room: usize) -> Option<boo
             e.last_event = None;
             e.mods = ui.input(|i| i.modifiers);
         }
-        ui.checkbox(&mut e.timed, "Keep my timing");
+        theme::checkbox(ui, &mut e.timed, "Keep my timing");
     });
     theme::setting(ui, "Steps", "Add key puts a press and a release of A at the end; change both in the list.", |ui| {
         ui.add_enabled_ui(!e.recording, |ui| {

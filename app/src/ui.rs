@@ -955,7 +955,9 @@ impl App {
     fn diagnostics(&mut self, ui: &mut egui::Ui) {
         theme::section(ui, "Troubleshooting");
         theme::help(ui, "log.txt holds what happened; send it with your report. For problems with the keyboard itself, turn on the detailed log, repeat the steps and send packets.txt too.");
-        if ui.checkbox(&mut self.store.settings.log_packets, "Detailed log for bug reports").changed() {
+        let was = self.store.settings.log_packets;
+        theme::switch_row(ui, &mut self.store.settings.log_packets, "Detailed log for bug reports", "Leave it off unless you are reporting a keyboard problem.");
+        if self.store.settings.log_packets != was {
             crate::log::set_packet_logging(self.store.settings.log_packets);
             self.persist();
         }
@@ -1221,7 +1223,10 @@ impl App {
     /// Status line of the board whose pages are shown: for everything that isn't
     /// news from the original board itself (`set_status` alone is invisible while
     /// a 2025 board is shown).
+    /// Also logged: these are the results of what the user did.
     fn set_page_status(&mut self, text: impl Into<String>, error: bool) {
+        let text = text.into();
+        crate::log::line(format!("window: {}{text}", if error { "error: " } else { "" }));
         match self.board {
             Board::Gen1 => self.set_status(text, error),
             Board::Gen2 => self.gen2.set_status(text, error),
@@ -1980,7 +1985,12 @@ impl App {
             return; // demo rules and names must not replace the user's own
         }
         match self.agent_cfg.save() {
-            Ok(()) => self.agent_cfg_stamp = AgentConfig::stamp(),
+            Ok(()) => {
+                self.agent_cfg_stamp = AgentConfig::stamp();
+                let c = &self.agent_cfg;
+                let on = if c.auto_switch { "on" } else { "off" };
+                crate::log::line(format!("window: saved per-app switching {on}, {} rules, {} profile names", c.rules.len(), c.names.len()));
+            }
             Err(e) => self.set_page_status(format!("Could not save agent settings: {e}"), true),
         }
         if self.agent_cfg.auto_switch && !self.agent_running {
@@ -2017,7 +2027,8 @@ impl App {
         });
         theme::help(ui, "Runs without a window: a tray icon with a profile menu. It opens the keyboard only to switch profiles.");
         let mut autostart = self.autostart;
-        if ui.checkbox(&mut autostart, "Start with Windows").on_hover_text("Starts the tray agent at login (HKCU Run).").changed() {
+        theme::switch_row(ui, &mut autostart, "Start with Windows", "Starts the tray agent when you sign in.");
+        if autostart != self.autostart {
             match sys::set_autostart(autostart) {
                 Ok(()) => {
                     self.autostart = autostart;
@@ -2054,7 +2065,9 @@ impl App {
         if known.is_none() {
             theme::help(ui, "Profile count unknown (keyboard not connected, or firmware older than 0.081).");
         }
-        let mut changed = ui.checkbox(&mut self.agent_cfg.auto_switch, "Switch profile to match the app in front").changed();
+        let was = self.agent_cfg.auto_switch;
+        theme::switch_row(ui, &mut self.agent_cfg.auto_switch, "Switch profile to match the app in front", "The rules below only work while this is on.");
+        let mut changed = self.agent_cfg.auto_switch != was;
         ui.horizontal(|ui| {
             ui.label("Apps without a rule:");
             egui::ComboBox::from_id_salt("default_slot")
@@ -2120,6 +2133,9 @@ impl App {
         }
         ui.add_space(6.0);
         theme::help(ui, "Kraken Control itself never switches profiles; only the tray agent does.");
+        if !self.agent_cfg.auto_switch && !self.agent_cfg.rules.is_empty() {
+            theme::note(ui, "These rules do nothing yet: turn on Switch profile to match the app in front.");
+        }
         if self.agent_cfg.auto_switch && !self.agent_running {
             theme::note(ui, "Per-app switching needs the tray agent running (Settings › Tray and startup).");
         }
@@ -2603,7 +2619,7 @@ impl App {
             // (the import itself still checks that the layout matches).
             let fits = gen2 && shown.is_some();
             ui.add_enabled_ui(fits, |ui| {
-                ui.checkbox(&mut p.keyboard, "Key travel, keymap and advanced keys from the official driver");
+                theme::checkbox(ui, &mut p.keyboard, "Key travel, keymap and advanced keys from the official driver");
             });
             if fits {
                 theme::help(ui, "Go into the current profile as unsaved changes: review the pages, then press Save to keyboard. Lighting, keyboard settings and macros are not in this file and stay as they are.");
@@ -2614,7 +2630,7 @@ impl App {
         } else if let Some(k) = &p.file.keyboard {
             let fits = shown.as_deref() == Some(k.name().as_str());
             ui.add_enabled_ui(fits, |ui| {
-                ui.checkbox(&mut p.keyboard, format!("Keyboard settings for the {}", k.name()));
+                theme::checkbox(ui, &mut p.keyboard, format!("Keyboard settings for the {}", k.name()));
             });
             if fits {
                 theme::help(ui, "Go into the current profile as unsaved changes: review the pages, then press Save to keyboard. Gen 1 lighting changes right away.");
@@ -2627,7 +2643,7 @@ impl App {
             }
         }
         if let Some(k) = &p.file.kraken {
-            ui.checkbox(&mut p.kraken, "Kraken settings");
+            theme::checkbox(ui, &mut p.kraken, "Kraken settings");
             theme::help(ui, format!("{}. Presets and profiles with the same name are replaced.", k.summary()));
         }
         let any = p.keyboard || p.kraken;

@@ -31,5 +31,15 @@ jobs:
       - name: Update check and memory numbers
         run: cargo test -p kraken-control --locked -- --include-ignored --nocapture asks_github breakdown
 
+      # The real window on a plain Windows: what its memory is made of.
+      - name: Memory of the window (demo)
+        run: |
+          cargo build -p kraken-control --release --locked
+          $p = Start-Process target\release\kraken-control.exe -ArgumentList "--demo-gen2","--g2tab=performance","--live-depth" -PassThru
+          Start-Sleep 16
+          "still running: $(-not $p.HasExited)"
+          Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+          Get-Content "$env:APPDATA\KrakenControl\log.txt"
+
       - name: Release notes
         run: python .github/scripts/release_notes.py --check

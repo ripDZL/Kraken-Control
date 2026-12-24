@@ -750,6 +750,21 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     r
 }
 
+/// Check box with an outline: egui's own fills the box in the button colour only,
+/// which is next to invisible on a dark card while it isn't ticked.
+pub fn checkbox(ui: &mut Ui, on: &mut bool, text: impl Into<egui::WidgetText>) -> Response {
+    ui.scope(|ui| {
+        let line = Stroke::new(1.5_f32, pal().muted);
+        let w = &mut ui.visuals_mut().widgets;
+        for v in [&mut w.inactive, &mut w.hovered, &mut w.active] {
+            v.bg_stroke = line;
+            v.corner_radius = CornerRadius::same(3);
+        }
+        ui.checkbox(on, text)
+    })
+    .inner
+}
+
 /// Switch with its label and helper text (whole-keyboard options).
 pub fn switch_row(ui: &mut Ui, on: &mut bool, label: &str, help_text: &str) -> Response {
     setting(ui, label, help_text, |ui| switch(ui, on))
