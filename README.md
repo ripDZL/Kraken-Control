@@ -96,6 +96,7 @@ product ID.
 
 - Rapid Trigger off / on / continuous, top and bottom dead zones.
 - Four layers (Main, FN1–FN3) and the knob (press, turn left, turn right).
+- Lists the shortcuts your keyboard already has on its FN layers, and can remove its factory-reset shortcut.
 - Shortcuts: one key sends a combination such as Ctrl+Shift+S; common ones are
   ready to pick.
 - Advanced keys on any layer: SOCD pairs with priority, Rappy Snappy, One Key

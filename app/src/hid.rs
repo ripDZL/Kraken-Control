@@ -14,6 +14,7 @@ pub struct DeviceInfo {
     pub usage: u16,
     pub input_len: usize,
     pub output_len: usize,
+    pub feature_len: usize,
 }
 
 impl DeviceInfo {
@@ -157,6 +158,7 @@ mod imp {
                 usage: caps.Usage,
                 input_len: caps.InputReportByteLength as usize,
                 output_len: caps.OutputReportByteLength as usize,
+                feature_len: caps.FeatureReportByteLength as usize,
             })
         }
     }

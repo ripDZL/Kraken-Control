@@ -17,6 +17,8 @@ use crate::log;
 pub struct Snapshot {
     pub board: &'static gen2::Board,
     pub fw: String,
+    /// Firmware build date and controller name, if the keyboard says.
+    pub build: Option<(String, String)>,
     pub profile: u8,
     pub func: Vec<u8>,
     pub triggers: Vec<Trigger>,
@@ -143,6 +145,8 @@ struct Session {
     quiet: bool,
     /// Profile switch announced by the keyboard (`A1 .. idx`).
     switched_to: Option<u8>,
+    /// When the keyboard announced a factory reset made on it (`A2`).
+    reset_at: Option<Instant>,
     warned_echo: bool,
     /// Live key depth: travel reports collected while reading (None = off).
     travel: Option<Vec<(Action, u16)>>,
@@ -160,7 +164,7 @@ pub fn one_shot_profile(wait_ms: u32, target: Option<u8>) -> io::Result<(crate::
     for info in hid::candidates_gen2() {
         let Some(board) = gen2::board(info.pid) else { continue };
         let Ok(dev) = HidDevice::open(&info) else { continue };
-        let mut s = Session { dev, board, profile: 0, quiet: false, switched_to: None, warned_echo: false, travel: None };
+        let mut s = Session { dev, board, profile: 0, quiet: false, switched_to: None, reset_at: None, warned_echo: false, travel: None };
         if s.drain().is_err() {
             continue;
         }
@@ -215,7 +219,7 @@ impl Session {
                         buf.push((t.key, t.travel));
                     }
                 }
-                notify::RESET => {}
+                notify::RESET => self.reset_at = Some(Instant::now()),
                 gen2::REPLY_OK if p[1] == 0xFA => {} // lighting changed on the keyboard
                 _ => return Ok(Some(p)),
             }
@@ -296,7 +300,8 @@ impl Session {
     }
 
     fn snapshot(&mut self) -> io::Result<Snapshot> {
-        let fw = gen2::parse_fw(&self.request(&gen2::info())?).unwrap_or_default();
+        let info = self.request(&gen2::info())?;
+        let (fw, build) = (gen2::parse_fw(&info).unwrap_or_default(), gen2::parse_build(&info));
         self.profile = self.profile()?;
         let profile = self.profile;
         let func = self.func(profile)?;
@@ -322,7 +327,7 @@ impl Session {
                 Vec::new()
             }
         };
-        Ok(Snapshot { board: self.board, fw, profile, func, triggers, factory, keymap, colors, mt, tgl, dks, macros })
+        Ok(Snapshot { board: self.board, fw, build, profile, func, triggers, factory, keymap, colors, mt, tgl, dks, macros })
     }
 
     fn keymap(&mut self, profile: u8, layer: usize) -> io::Result<Vec<Action>> {
@@ -452,7 +457,7 @@ impl Worker {
                     continue;
                 }
             };
-            let mut s = Session { dev, board, profile: 0, quiet: false, switched_to: None, warned_echo: false, travel: None };
+            let mut s = Session { dev, board, profile: 0, quiet: false, switched_to: None, reset_at: None, warned_echo: false, travel: None };
             if s.drain().is_err() {
                 continue;
             }
@@ -467,6 +472,13 @@ impl Worker {
                         info.input_len,
                         info.path_lossy()
                     ));
+                    if let Some((date, chip)) = gen2::parse_build(&r) {
+                        log::line(format!("gen2: firmware built {date}, controller {chip}"));
+                    }
+                    // What the keyboard offers over USB, from Windows (nothing is sent to it).
+                    for i in hid::enumerate().iter().filter(|i| (i.vid, i.pid) == (info.vid, info.pid)) {
+                        log::line(format!("gen2: USB collection {:04x}/{:04x} in={} out={} feature={}", i.usage_page, i.usage, i.input_len, i.output_len, i.feature_len));
+                    }
                     if let Ok(r) = s.request(&gen2::public_info()) {
                         if let Some(t) = gen2::parse_public_type(&r) {
                             log::line(format!("gen2: public device type {t}"));
@@ -508,6 +520,17 @@ impl Worker {
         let res = s.profile();
         s.quiet = false;
         match res {
+            // Reset with the keyboard's own shortcut: read everything again, 5 s later like
+            // the official page (L12382).
+            Ok(_) if s.reset_at.is_some() => {
+                if s.reset_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(5)) {
+                    s.reset_at = None;
+                    s.switched_to = None;
+                    log::line("gen2: the keyboard was reset on the keyboard; reading it again");
+                    self.refresh();
+                    self.emit(Event::Done("The keyboard was reset with its own shortcut. Its settings were read again.".into()));
+                }
+            }
             Ok(p) => {
                 let announced = s.switched_to.take();
                 if p != s.profile || announced.is_some_and(|a| a != s.profile) {

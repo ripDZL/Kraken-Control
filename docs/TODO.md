@@ -58,6 +58,11 @@
 - [x] Saved on this PC for the 2025 boards (2026-12-23, `dev`; round trip unit-tested, UI demo-tested).
 - [ ] Hardware (A75 Ultra 2025, `dev`): save a copy, switch to another profile, load it, Save to keyboard -> all tables "verified by read-back", keys / macros / lighting as in the first profile; copy still there after restart. Export / import with a 2025 board: status bar shows the result.
 - [x] Profile names, both boards (2026-12-23, `dev`; demo-tested, tray part compiles for Windows).
+- [x] Hardware: typing a profile name in the window, name survives profile switches 1 -> 2 -> 1 (user's log 2026-12-27, 7a45350).
+- [x] Hidden-feature scan (2026-12-27, `dev`): protocol-gen2 "Hidden features". No unknown commands were sent, by design.
+- [ ] Hardware (A75 Ultra 2025, `dev`): Keymap lists the FN shortcuts; "Remove shortcut" on FN2 + Esc + Save -> "verified by read-back" (each profile). On profile 2: FN1 / FN2 are not outlined, FN1 + key works after loading a copy from profile 1.
+- [ ] Hardware: "Hold at the bottom" on + Save -> verified; any difference with Rapid Trigger and a 0.1 mm release? Functions RT on/off, Bottom mode, ~, Search, screenshots on a spare key: which ones work on fw 121? Then name them as confirmed or drop them.
+- [ ] Log after opening Lighting with an effect on: `lit slots outside the keys` (empty = no logo / side light), `USB collection ...`, `firmware built ...`.
 - [ ] Windows (`dev`): name a profile -> tray menu and tooltip show it (also with `&`), per-app rule lists it, name kept after restart; UI and tray agent from the same build (an older agent drops names when it saves its settings).
 - [x] Other gen-2 boards (2026-12-08, `dev`): FB5C A75 Pro (2025), FB5E A75 Master (2025, K75M), FB50 X60 Future, FB42 X60 HE (K65) from the bundle's device table + layouts; demo `--g2board=pro|master|x60|x60he`. No hardware to test.
 - [ ] Owner of an A75 Pro / A75 Master (2025) / X60: connect, every key in the right place (no "keys could not be matched" note), save travel, remap, lighting, knob on the A75 Pro (fw ≥ 108).

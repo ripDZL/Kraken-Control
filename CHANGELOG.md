@@ -15,6 +15,11 @@ Notable changes to Kraken Control. Versions follow [Semantic Versioning](https:/
 - **Check for updates:** Settings › Updates asks GitHub for the newest version when you press the button and links to the download page. Kraken Control never goes online by itself and installs nothing.
 - **Log keeps its history:** with the window and the tray agent both running, a full log could be thrown away instead of kept as `log.old.txt`. The detailed log now goes to a file of its own, `packets.txt`, so it no longer pushes out the normal one. The log also lists what the app's memory is made of.
 - **Clearer switches:** per-app switching, Start with Windows and the detailed log are proper switches instead of check boxes that were hard to see while off, and app rules say so when they are not active yet.
+- **Shortcuts on the FN layers (2025 boards):** the Keymap page lists what your keyboard's FN keys already do, read from the keyboard itself (on the A75 Ultra: FN1 + I / O / P / [ for the profiles, FN1 + H for the web driver and more). FN2 + Esc is the keyboard's own factory reset: one button removes it, so it can't be pressed by accident. After a reset made on the keyboard, Kraken reads everything again.
+- **Keyboard functions explained (2025 boards):** functions in the key picker have a tooltip and clearer names, and say when the official app doesn't offer them (Rapid Trigger on / off, bottom mode, profile keys, screenshot and more).
+- **Hold at the bottom (2025 boards, unconfirmed):** Performance › Whole keyboard has a switch for a setting the official driver knows but never shows. It should keep a key pressed while it is all the way down.
+- **Fixed (2025 boards):** on profiles 2, 3 and 4, an FN key picked, restored or loaded in Kraken opened profile 1's FN layer instead of the profile's own. FN keys there also looked changed when they weren't. Copies, back-ups and official exports from one profile now work on any other.
+- **Fixed (2025 boards):** a file made by hand could put the keyboard's factory reset on an ordinary key; import now keeps it only where the factory put it.
 - **Fixed (2025 boards):** importing a back-up left out lighting presets saved since 0.13.0, and the result of an export or import, tray errors and "could not save settings" errors never showed in the status bar.
 
 ## [0.13.1] - 2026-11-14

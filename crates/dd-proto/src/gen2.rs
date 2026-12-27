@@ -244,6 +244,19 @@ pub fn parse_fw(reply: &[u8]) -> Option<String> {
     Some(format!("{:x}", u16::from_le_bytes([d[0], d[1]])))
 }
 
+/// Build date and controller name from the info reply. The keyboard sends them as
+/// text after the version (`Apr 15 2026,10:00:51GL8KH-PRO`, 8-character time in
+/// between); the official driver reads the version only.
+pub fn parse_build(reply: &[u8]) -> Option<(String, String)> {
+    let len = *reply.get(4)? as usize;
+    let text = reply.get(DATA + 2..(DATA + len).min(reply.len()))?;
+    let text = std::str::from_utf8(text).ok()?.trim_end_matches('\0');
+    let (date, rest) = text.split_once(',')?;
+    let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic() || b == b' ');
+    let chip = rest.get(8..)?.trim();
+    (ok(date) && ok(chip)).then(|| (date.trim().to_string(), chip.to_string()))
+}
+
 /// 4-character device type from the public-info reply (e.g. `AP1`), if any.
 pub fn parse_public_type(reply: &[u8]) -> Option<String> {
     if reply.len() < 17 || reply[0] != REPLY_OK {
@@ -438,21 +451,46 @@ impl Action {
     }
 
     /// HID code used to match layout keys (official `K()`): plain keys,
-    /// modifiers as 224..231, FN1 = 255, FN2 = 254.
+    /// modifiers as 224..231, FN1 = 255, FN2 = 254 (of any profile).
     pub fn match_code(&self) -> u16 {
         match (self.kind, self.code1, self.code2) {
             (kind::KEY, 0, c) => c as u16,
             (kind::KEY, m, _) if m.is_power_of_two() => 224 + m.trailing_zeros() as u16,
-            (kind::FUNCTION, 255, 1) => 255,
-            (kind::FUNCTION, 255, 2) | (224, 0, _) => 254,
-            _ => 0,
+            (224, 0, _) => 254,
+            _ => match self.fn_layer() {
+                Some((_, 1)) => 255,
+                Some((_, 2)) => 254,
+                _ => 0,
+            },
         }
+    }
+
+    /// (profile, layer 1..=3) of an Fn key, see `fn_key`.
+    pub fn fn_layer(&self) -> Option<(u8, u8)> {
+        (self.kind == kind::FUNCTION && self.code1 == 255 && self.code2 < 16 && matches!(self.code2 % 4, 1..=3)).then_some((self.code2 / 4, self.code2 % 4))
+    }
+
+    /// The same action on `profile`: an Fn key opens that profile's own layer.
+    pub fn for_profile(self, profile: u8) -> Action {
+        self.fn_layer().map_or(self, |(_, layer)| fn_key(profile, layer))
+    }
+
+    /// The keyboard's own factory reset ("Reset", function 8).
+    pub fn is_keyboard_reset(&self) -> bool {
+        self.kind == kind::FUNCTION && self.code1 == 8
     }
 
     /// Modifiers and key of a shortcut (`shortcut`), else `None`.
     pub fn as_shortcut(&self) -> Option<(u8, u8)> {
         (self.kind == kind::KEY && self.code1 != 0 && basic_name(self.code2).is_some()).then_some((self.code1, self.code2))
     }
+}
+
+/// Key that opens Fn layer 1..=3 of `profile`. The keyboard counts layers over all
+/// profiles, 4 each: the official picker offers FN1-3 on profile 1, FN5-7 on 2,
+/// FN9-11 on 3 and FN13-15 on 4 (table L13836, filter L14042).
+pub fn fn_key(profile: u8, layer: u8) -> Action {
+    Action { kind: kind::FUNCTION, code1: 255, code2: 4 * profile + layer }
 }
 
 /// Modifier bits of `Action::code1` (kind KEY), in HID order.
@@ -550,7 +588,23 @@ pub fn set_tgl_entry(raw: &mut [u8], i: usize, a: Action) {
 /// DKS entry `i`: the four actions (display only).
 pub fn dks_actions(raw: &[u8], i: usize) -> [Action; 4] {
     let o = DKS_ENTRY * i;
-    [4, 9, 14, 19].map(|a| Action::from_bytes(&raw[o + a..o + a + 3]))
+    DKS_ACTIONS.map(|a| Action::from_bytes(&raw[o + a..o + a + 3]))
+}
+
+/// Points the Fn keys inside the advanced-key tables at `profile`'s own layers
+/// (`Action::for_profile`), for settings that come from another profile.
+pub fn tables_for_profile(mt: &mut [u8], tgl: &mut [u8], dks: &mut [u8], profile: u8) {
+    let fix = |b: &mut [u8]| {
+        let a = Action::from_bytes(b).for_profile(profile);
+        b.copy_from_slice(&[a.kind, a.code1, a.code2]);
+    };
+    mt.chunks_exact_mut(3).for_each(fix);
+    tgl.chunks_exact_mut(3).for_each(fix);
+    for e in dks.chunks_exact_mut(DKS_ENTRY) {
+        for a in DKS_ACTIONS {
+            fix(&mut e[a..a + 3]);
+        }
+    }
 }
 
 // ---------------------------------------------------------------- DKS (dynamic keystroke)
@@ -563,6 +617,8 @@ pub fn dks_actions(raw: &[u8], i: usize) -> [Action; 4] {
 // stage 3 = bit 9; each field is a thermometer count (1 -> 001, 2 -> 011, 3 -> 111).
 
 pub const DKS_ENTRY: usize = 24;
+/// Where the four actions start in an entry.
+const DKS_ACTIONS: [usize; 4] = [4, 9, 14, 19];
 /// Official defaults: press 1.0 mm, bottom 3.0 mm, release 3.0 mm, top 1.0 mm.
 pub const DKS_POINTS_DEFAULT: [u8; 4] = [10, 30, 30, 10];
 /// Largest point value (3.0 mm).
@@ -984,7 +1040,8 @@ pub fn picker() -> &'static [(&'static str, Vec<PickItem>)] {
                 255 => (1..=3).contains(&f.1),
                 c => (!PICKER_SKIP_FUNCTIONS.contains(&c) && c < 250) || (250..=253).contains(&c),
             })
-            .map(|f| PickItem { label: f.2.clone(), action: Action { kind: kind::FUNCTION, code1: f.0, code2: f.1 } })
+            .map(|f| Action { kind: kind::FUNCTION, code1: f.0, code2: f.1 })
+            .map(|action| PickItem { label: label(&action), action })
             .collect();
         let media = data().media.iter().map(|m| PickItem { label: m.2.clone(), action: Action { kind: kind::MEDIA, code1: m.0, code2: m.1 } }).collect();
         let mouse = data().mouse.iter().map(|m| PickItem { label: m.3.clone(), action: Action { kind: m.0, code1: m.1, code2: m.2 } }).collect();
@@ -1103,10 +1160,64 @@ pub fn label(a: &Action) -> String {
         kind::MOUSE | kind::WHEEL => {
             data().mouse.iter().find(|m| m.0 == a.kind && m.1 == a.code1 && m.2 == a.code2).map(|m| m.3.clone()).unwrap_or_default()
         }
+        // The names stay the same on every profile.
+        kind::FUNCTION if a.fn_layer().is_some() => format!("FN{}", a.code2 % 4),
+        // "BOARD SW 0..3": the profile keys (Fn + I / O / P / [ from the factory).
+        kind::FUNCTION if (250..=253).contains(&a.code1) => format!("Profile {}", 254 - a.code1 as u16),
+        kind::FUNCTION if a.code1 == 85 => "RT on/off".into(),
+        kind::FUNCTION if a.code1 == 86 => "Bottom mode".into(),
+        kind::FUNCTION if a.code1 == 87 => "Bottom mode -".into(),
         kind::FUNCTION => data().functions.iter().find(|f| f.0 == a.code1 && f.1 == a.code2).map(|f| f.2.clone()).unwrap_or_default(),
         kind::MEDIA => data().media.iter().find(|f| f.0 == a.code1 && f.1 == a.code2).map(|f| f.2.clone()).unwrap_or_default(),
         _ => String::new(),
     }
+}
+
+/// What a keyboard function does, and whether the official driver leaves it out of
+/// its picker (tables `R2` / `Tk`, L13836). The left-out ones are only names in its
+/// key table (L1440-1662), so the text says what the name says.
+pub fn function_help(a: &Action) -> Option<(&'static str, bool)> {
+    if a.kind != kind::FUNCTION {
+        return None;
+    }
+    Some(match a.code1 {
+        1 => ("Locks the keyboard.", false),
+        2 => ("Turns the Win key off and on.", false),
+        3 => ("Swaps WASD and the arrow keys.", false),
+        4 => ("Windows mode: Main is the main layer.", false),
+        5 => ("macOS mode: FN2 becomes the main layer. Fill FN2 first; it is empty on some keyboards.", false),
+        6 => ("Switches between Windows mode (Main) and macOS mode (FN2 as the main layer). Fill FN2 first; it is empty on some keyboards.", true),
+        8 => ("Factory reset by the keyboard itself: erases its settings.", false),
+        9 => ("Wheel function.", true),
+        46 => ("Previous lighting effect.", false),
+        47 => ("Next lighting effect.", false),
+        48 => ("Steps through the lighting effects.", true),
+        50 => ("Brighter lighting.", false),
+        51 => ("Dimmer lighting.", false),
+        52 => ("Steps through the brightness levels.", true),
+        53 => ("Lighting off.", false),
+        54 => ("Faster effect.", false),
+        55 => ("Slower effect.", false),
+        56 => ("Steps through the effect speeds.", true),
+        57 => ("Effect direction: left.", true),
+        58 => ("Effect direction: right.", true),
+        59 => ("Changes the effect direction.", true),
+        60 => ("Next effect colour.", false),
+        61 => ("Previous effect colour.", false),
+        62 => ("Steps through the effect colours.", true),
+        80 => ("Types ~ (Shift and the key left of 1).", true),
+        81 => ("Opens the search.", true),
+        82 => ("Puts the computer to sleep.", true),
+        83 => ("Screenshot of the whole screen.", true),
+        84 => ("Screenshot of an area.", true),
+        85 => ("Turns Rapid Trigger on and off.", true),
+        86 => ("Next bottom-out mode (see Performance, Whole keyboard).", true),
+        87 => ("Previous bottom-out mode.", true),
+        88 => ("Opens the official web driver.", true),
+        250..=253 => ("Switches to this profile.", true),
+        255 => ("Opens the layer while held.", false),
+        _ => return None,
+    })
 }
 
 // ---------------------------------------------------------------- func block
@@ -1116,8 +1227,10 @@ pub fn label(a: &Action) -> String {
 pub mod func {
     /// (byte, mask, shift)
     pub type Field = (usize, u8, u8);
-    /// 2 = macOS.
-    pub const SYSTEM_MODE: Field = (1, 0x0F, 0);
+    /// Main layer, counted over all profiles like `fn_key`: 4 x profile + 0, or + 2 in
+    /// macOS mode (official reader: 2 = "mac", which only fits profile 1, L16725; the
+    /// keyboard has 0 / 4 / 8 / 12 here and names the same number when the profile changes).
+    pub const BASE_LAYER: Field = (1, 0x0F, 0);
     /// 1 = 8000 Hz, 2 = 4000, 3 = 2000, 4 = 1000.
     pub const POLLING: Field = (4, 0x0F, 0);
     /// 0 none, 1 = 30, 2 = 60.
@@ -1127,6 +1240,9 @@ pub mod func {
     pub const LOCK_ALT_F4: Field = (6, 0x04, 2);
     /// "Adaptive Stable" (`berserkMode`).
     pub const ADAPTIVE: Field = (7, 0x01, 0);
+    /// "Bottom rapid trigger mode": read by `getBaseInfo`, written by `setStabilityMode`,
+    /// but on no page of the official driver (L2313-2390).
+    pub const BOTTOM: Field = (7, 0x02, 1);
     /// "Debug mode" (`setDebugModeKey`): while set, the keyboard reports key
     /// travel as `A0` input reports. The official page sets it on its
     /// Performance tab and clears it when leaving.
@@ -1147,6 +1263,11 @@ pub mod func {
 
     pub fn get(block: &[u8], f: Field) -> u8 {
         (block[f.0] & f.1) >> f.2
+    }
+
+    /// Layer (0..=3) of the profile that is its main layer; 0 unless macOS mode is on.
+    pub fn main_layer(block: &[u8]) -> u8 {
+        get(block, BASE_LAYER) % 4
     }
 
     pub fn set(block: &mut [u8], f: Field, v: u8) {
@@ -1322,6 +1443,87 @@ mod tests {
         seen.sort();
         seen.dedup();
         assert_eq!(seen.len(), 82, "unique slots");
+    }
+
+    /// Fn keys name a layer counted over all profiles (official picker: FN1-3 for
+    /// profile 1, FN5-7 for profile 2, ...; the keyboard's own maps on fw 121 agree).
+    #[test]
+    fn fn_keys_belong_to_a_profile() {
+        let f = |n| Action { kind: kind::FUNCTION, code1: 255, code2: n };
+        assert_eq!((fn_key(0, 1), fn_key(1, 1), fn_key(2, 2), fn_key(3, 3)), (f(1), f(5), f(10), f(15)));
+        assert_eq!((f(2).fn_layer(), f(5).fn_layer(), f(14).fn_layer()), (Some((0, 2)), Some((1, 1)), Some((3, 2))));
+        // Plain "FN" (0), layer 0 of a profile, other functions and other kinds aren't Fn keys.
+        for a in [f(0), f(4), f(16), Action { kind: kind::FUNCTION, code1: 47, code2: 1 }, Action { kind: kind::KEY, code1: 0, code2: 5 }] {
+            assert_eq!((a.fn_layer(), a.for_profile(2)), (None, a));
+        }
+        assert_eq!((f(6).for_profile(0), f(1).for_profile(3), f(9).for_profile(2)), (f(2), f(13), f(9)));
+        // Same key and name on every profile.
+        assert_eq!((f(5).match_code(), f(13).match_code(), f(14).match_code()), (255, 255, 254));
+        assert_eq!((label(&f(5)), label(&f(14))), ("FN1".to_string(), "FN2".to_string()));
+    }
+
+    #[test]
+    fn advanced_tables_follow_the_profile() {
+        let (vol, key) = (Action { kind: kind::MEDIA, code1: 233, code2: 0 }, Action { kind: kind::KEY, code1: 0, code2: 5 });
+        let (mut mt, mut tgl, mut dks) = (vec![0u8; MT_LEN], vec![0u8; TGL_LEN], vec![0u8; DKS_LEN]);
+        set_mt_entry(&mut mt, 0, key, fn_key(0, 1));
+        set_mt_entry(&mut mt, 31, fn_key(0, 2), vol);
+        set_tgl_entry(&mut tgl, 7, fn_key(0, 3));
+        let mut d = dks_entry(&dks, 4);
+        d.binds[2] = DksBind { action: fn_key(0, 1), spans: [1, 0, 0, 0] };
+        d.binds[3] = DksBind { action: key, spans: [0, 0, 1, 0] };
+        set_dks_entry(&mut dks, 4, &d);
+        let before = dks.clone();
+        tables_for_profile(&mut mt, &mut tgl, &mut dks, 2);
+        assert_eq!((mt_entry(&mt, 0), mt_entry(&mt, 31)), ((key, fn_key(2, 1)), (fn_key(2, 2), vol)));
+        assert_eq!(tgl_entry(&tgl, 7), fn_key(2, 3));
+        assert_eq!((dks_actions(&dks, 4)[2], dks_actions(&dks, 4)[3]), (fn_key(2, 1), key));
+        // Only the Fn codes change.
+        tables_for_profile(&mut mt, &mut tgl, &mut dks, 0);
+        assert_eq!(dks, before);
+    }
+
+    /// Settings block of a real A75 Ultra (fw 121), first 24 bytes of profiles 1 and 3.
+    #[test]
+    fn main_layer_and_bottom_bit() {
+        let p1: [u8; 24] = [0x50, 0, 0xaa, 0xbb, 3, 1, 0, 5, 0, 0x5a, 2, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 9, 0, 0, 0];
+        let mut p3: [u8; 24] = [0x50, 8, 0xaa, 0xbb, 3, 1, 0, 4, 6, 0x64, 2, 0, 1, 0, 0xff, 0, 0, 0, 0, 0, 9, 0, 0, 0];
+        assert_eq!((func::main_layer(&p1), func::main_layer(&p3)), (0, 0));
+        func::set(&mut p3, func::BASE_LAYER, 4 * 2 + 2);
+        assert_eq!((p3[1], func::main_layer(&p3)), (10, 2));
+        // Bottom bit: official reader `t[7] >> 1 & 1`; the bits around it stay.
+        func::set(&mut p3, func::DEBOUNCE, 2);
+        func::set(&mut p3, func::BOTTOM, 1);
+        assert_eq!((p3[7], func::get(&p3, func::BOTTOM)), (0x46, 1));
+    }
+
+    /// Info reply of a real A75 Ultra: version, then build date and controller as text.
+    #[test]
+    fn info_reply_build_and_controller() {
+        let mut r = vec![0xaa, 3, 0, 0x17, 0x1f, 0, 0, 0, 0x21, 1];
+        r.extend(b"Apr 15 2026,10:00:51GL8KH-PRO");
+        r.resize(PAYLOAD_LEN, 0);
+        assert_eq!(parse_fw(&r).as_deref(), Some("121"));
+        assert_eq!(parse_build(&r), Some(("Apr 15 2026".to_string(), "GL8KH-PRO".to_string())));
+        // No text, or something else there: nothing to show.
+        r[10..].fill(0);
+        assert_eq!(parse_build(&r), None);
+        r[10..40].fill(0xff);
+        assert_eq!((parse_build(&r), parse_build(&r[..9])), (None, None));
+    }
+
+    /// Every function Kraken offers says what it does, and which ones the official page leaves out.
+    #[test]
+    fn functions_are_explained() {
+        let offered = picker().iter().flat_map(|(_, i)| i).filter(|i| i.action.kind == kind::FUNCTION && i.action.code1 != 255);
+        for i in offered {
+            assert!(function_help(&i.action).is_some(), "{} ({})", i.label, i.action.code1);
+        }
+        let f = |c| Action { kind: kind::FUNCTION, code1: c, code2: 0 };
+        assert_eq!((label(&f(253)), label(&f(250))), ("Profile 1".to_string(), "Profile 4".to_string()));
+        assert!(function_help(&f(85)).unwrap().1 && !function_help(&f(47)).unwrap().1);
+        assert_eq!((f(8).is_keyboard_reset(), f(9).is_keyboard_reset()), (true, false));
+        assert!(function_help(&Action { kind: kind::KEY, code1: 0, code2: 85 }).is_none());
     }
 
     #[test]

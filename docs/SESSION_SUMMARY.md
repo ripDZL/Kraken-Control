@@ -56,3 +56,7 @@ Current state and handoff. History is in PROGRESS.md.
    - Left from the inventory: other gen-2 models' layouts; macro mouse steps / repeat count.
 3. Gen-1 bundle: ask the user to attach "New folder (21).zip" (gen-1 only, = live site, SHA-256 `0aa5b587f453d1b8…`), or read it in the built-in browser (`fetch('/js/index.exKUY8vl.js')` on beta.drunkdeer-antler.com); shells can't reach the site. Gen-2 bundle is only in `…\Drunk Deer\gen2-bundle\`.
 4. UI overhaul remainder: gen-2 Performance two-card layout; restyle Keymap / Advanced / Lighting editors.
+
+## Handoff (2026-12-27)
+- `dev`: hidden-feature scan done (protocol-gen2 "Hidden features"), FN keys fixed on profiles 2-4, FN shortcut card, "Hold at the bottom", function tooltips. Hardware checks in TODO (three new lines). Next look: the user's `log.txt` for `USB collection`, `firmware built`, `lit slots outside the keys`.
+- Still: no version bump, merge or release until the user says.

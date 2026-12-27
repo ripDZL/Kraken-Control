@@ -141,6 +141,8 @@ const EDITABLE: &[func::Field] = &[
     func::TICK,
     func::DEBOUNCE,
     func::ADAPTIVE,
+    func::BOTTOM,
+    func::BASE_LAYER,
     func::LOCK_WIN,
     func::LOCK_ALT_TAB,
     func::LOCK_ALT_F4,
@@ -155,7 +157,7 @@ const EDITABLE: &[func::Field] = &[
 ];
 
 /// Settings fields shown on Performance › Whole keyboard (the rest are on Settings).
-const WHOLE_KEYBOARD: &[func::Field] = &[func::DEBOUNCE, func::ADAPTIVE];
+const WHOLE_KEYBOARD: &[func::Field] = &[func::DEBOUNCE, func::ADAPTIVE, func::BOTTOM];
 
 /// Keyboard settings and lighting fields saved in back-up files, by name.
 const BACKUP_FIELDS: &[(&str, func::Field)] = &[
@@ -163,6 +165,7 @@ const BACKUP_FIELDS: &[(&str, func::Field)] = &[
     ("tick", func::TICK),
     ("debounce", func::DEBOUNCE),
     ("adaptive_stable", func::ADAPTIVE),
+    ("bottom_out", func::BOTTOM),
     ("lock_win", func::LOCK_WIN),
     ("lock_alt_tab", func::LOCK_ALT_TAB),
     ("lock_alt_f4", func::LOCK_ALT_F4),
@@ -187,7 +190,7 @@ fn backup_value_ok(field: func::Field, v: u8) -> bool {
         f if f == func::LIGHT_BRIGHTNESS => v <= 100,
         f if f == func::LIGHT_SPEED_INV => v <= 4,
         f if f == func::LIGHT_R || f == func::LIGHT_G || f == func::LIGHT_B => true,
-        // Switches: adaptive, locks, multi-colour.
+        // Switches: adaptive, bottom-out, locks, multi-colour.
         _ => v <= 1,
     }
 }
@@ -340,11 +343,12 @@ impl Gen2Panel {
         let snap = Snapshot {
             board,
             fw: "121".into(),
+            build: Some(("Apr 15 2026".into(), "GL8KH-PRO".into())),
             profile: 0,
             func,
             triggers,
-            keymap: vec![user0, vec![Action::default(); gen2::KEYS], vec![Action::default(); gen2::KEYS], vec![Action::default(); gen2::KEYS]],
-            factory: vec![factory.clone(), vec![Action::default(); gen2::KEYS], vec![Action::default(); gen2::KEYS], vec![Action::default(); gen2::KEYS]],
+            keymap: std::iter::once(user0).chain(demo_fn_layers(layout)).collect(),
+            factory: std::iter::once(factory.clone()).chain(demo_fn_layers(layout)).collect(),
             colors: (0..gen2::KEYS).map(|i| [(i * 37 % 256) as u8, (120 + i * 13 % 120) as u8, 255 - (i * 23 % 200) as u8]).collect(),
             mt,
             tgl: vec![0; gen2::TGL_LEN],
@@ -385,7 +389,10 @@ impl Gen2Panel {
         self.status_is_error = err;
     }
 
-    fn apply(&mut self, s: Snapshot) {
+    fn apply(&mut self, mut s: Snapshot) {
+        // Kraken reads profile 1's factory layout; on the other profiles it differs
+        // only in the Fn keys, which open the profile's own layers.
+        s.factory.iter_mut().flatten().for_each(|a| *a = a.for_profile(s.profile));
         self.layout = s.board.layout.keys();
         // Selection holds layout indices; another board may have fewer keys.
         let n = self.layout.len();
@@ -505,9 +512,9 @@ impl Gen2Panel {
                     }
                 }
                 Event::Travel(list) => {
-                    if let Some(main) = self.snap.as_ref().and_then(|s| s.factory.first()) {
+                    if let Some((main, profile)) = self.snap.as_ref().and_then(|s| Some((s.factory.first()?, s.profile))) {
                         for (key, travel) in list {
-                            if let Some(slot) = gen2::travel_slot(main, key) {
+                            if let Some(slot) = gen2::travel_slot(main, key.for_profile(profile)) {
                                 self.depth[slot] = f32::from(travel) / 100.0;
                             }
                         }
@@ -516,6 +523,11 @@ impl Gen2Panel {
                 Event::Leds(d) => {
                     self.led_pending = None;
                     self.led_off = d.is_empty();
+                    // Once per run: would show a logo or side light the official page doesn't list.
+                    static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                    if d.iter().any(|&b| b != 0) && !LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                        crate::log::line(format!("gen2: lit slots outside the keys: {:?}", extra_lights(&d, &self.slots)));
+                    }
                     // Start the next fade from what is on screen now.
                     let now = Instant::now();
                     self.leds_prev = (0..self.leds.len() / 3).flat_map(|s| self.led_rgb(s, now).unwrap_or_default()).collect();
@@ -756,7 +768,10 @@ impl Gen2Panel {
         };
         let mut tip: Vec<String> = Vec::new();
         if let Some(s) = &self.snap {
-            tip.push(format!("Firmware {}", s.fw));
+            match &s.build {
+                Some((date, chip)) => tip.push(format!("Firmware {} ({date})\nController {chip}", s.fw)),
+                None => tip.push(format!("Firmware {}", s.fw)),
+            }
         }
         if let Some(t) = profile.filter(|_| compact) {
             tip.push(t);
@@ -797,11 +812,15 @@ impl Gen2Panel {
         let on_performance = |f: &(func::Field, u8)| WHOLE_KEYBOARD.contains(&f.0);
         match page {
             Tab::Performance => self.triggers_dirty() || self.func_edits().iter().any(on_performance),
-            Tab::Keymap => !self.keymap_dirty_layers().is_empty(),
+            Tab::Keymap => !self.keymap_dirty_layers().is_empty() || self.func_edits().iter().any(|f| f.0 == func::BASE_LAYER),
             Tab::Advanced => !self.tables_dirty().is_empty() || self.macros_dirty(),
-            Tab::Settings => self.func_edits().iter().any(|f| !on_performance(f)),
+            Tab::Settings => self.func_edits().iter().any(|f| !on_performance(f) && f.0 != func::BASE_LAYER),
             _ => false,
         }
+    }
+
+    fn profile_index(&self) -> u8 {
+        self.snap.as_ref().map_or(0, |s| s.profile)
     }
 
     /// Knob remapping on this board and firmware, with its factory slots found.
@@ -886,7 +905,13 @@ impl Gen2Panel {
         }
         match self.tab {
             Tab::Performance => self.performance(ui),
-            Tab::Keymap => theme::card(ui, |ui| self.keymap_editor(ui)),
+            Tab::Keymap => {
+                theme::card(ui, |ui| self.keymap_editor(ui));
+                let list = self.fn_shortcuts();
+                if !list.is_empty() {
+                    theme::card(ui, |ui| self.fn_shortcuts_card(ui, &list));
+                }
+            }
             Tab::Advanced => {
                 theme::card(ui, |ui| self.advanced(ui));
                 if self.draft.is_some() {
@@ -1005,6 +1030,15 @@ impl Gen2Panel {
         }
         let factory = s.factory.clone();
         let current = s.keymap.clone();
+        // The settings may come from another profile: its Fn keys must open this one's layers.
+        let profile = s.profile;
+        let mut g = g.clone();
+        gen2::tables_for_profile(&mut g.mt, &mut g.tgl, &mut g.dks, profile);
+        for v in g.keymap.iter_mut().flatten() {
+            let a = Action { kind: v[0], code1: v[1], code2: v[2] }.for_profile(profile);
+            *v = [a.kind, a.code1, a.code2];
+        }
+        let g = &g;
         let mut notes = Vec::new();
         let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
 
@@ -1035,8 +1069,8 @@ impl Gen2Panel {
         }
 
         // Keymap: picker actions, shortcuts, factory actions, and advanced keys whose table entries hold such actions.
-        let picker: Vec<Action> = gen2::picker().iter().flat_map(|(_, items)| items.iter().map(|i| i.action)).collect();
-        let safe = |a: &Action| *a == Action::default() || picker.contains(a) || a.as_shortcut().is_some() || factory.iter().any(|l| l.contains(a));
+        let picker: Vec<Action> = gen2::picker().iter().flat_map(|(_, items)| items.iter().map(|i| i.action.for_profile(profile))).collect();
+        let safe = |a: &Action| *a == Action::default() || picker.contains(a) || a.as_shortcut().is_some() || (factory.iter().any(|l| l.contains(a)) && !a.is_keyboard_reset());
         let mt_ok = g.mt.len() == gen2::MT_LEN;
         let tgl_ok = g.tgl.len() == gen2::TGL_LEN;
         // Back-ups from before v0.13 carry no DKS table: those keys stay as they are.
@@ -1073,7 +1107,8 @@ impl Gen2Panel {
                     }
                     gen2::kind::TGL => tgl_ok && 3 * e + 3 <= g.tgl.len() && safe(&gen2::tgl_entry(&g.tgl, e)),
                     gen2::kind::MACRO => a.code2 == 1 && macros_in.as_ref().is_some_and(|m| m.get(e).is_some_and(|v| !v.is_empty())),
-                    _ => safe(&a),
+                    // The keyboard's reset is only accepted where the factory put it.
+                    _ => a == fac || safe(&a),
                 };
                 self.keymap[l][i] = if ok {
                     a
@@ -1300,8 +1335,8 @@ impl Gen2Panel {
                 Tab::Keymap => {
                     let a = self.key_action(self.layer, i).unwrap_or_default();
                     let changed = self.factory_action(self.layer, i).is_some_and(|f| f != a);
-                    let text = match gen2::label(&a) {
-                        t if t.is_empty() => "—".to_string(),
+                    let (text, name) = match (cap_text(&a), gen2::label(&a)) {
+                        (t, _) if t.is_empty() => ("—".to_string(), "nothing".to_string()),
                         t => t,
                     };
                     let color = if changed { pal().key_tag } else { pal().text };
@@ -1317,7 +1352,7 @@ impl Gen2Panel {
                         fit_text(&painter, rect.center() + Vec2::new(0.0, unit * 0.12), Align2::CENTER_CENTER, &text, max_w, big, color);
                     }
                     if slot.is_some() {
-                        let _ = r.clone().on_hover_text(format!("{} sends {}", k.name, if text == "—" { "nothing" } else { &text }));
+                        let _ = r.clone().on_hover_text(format!("{} sends {name}", k.name));
                     }
                 }
                 Tab::Advanced => {
@@ -1591,6 +1626,13 @@ impl Gen2Panel {
             ("g2_debounce", "Anti-shake level", "Debounce: a higher level filters out more flicker in a key's signal."),
         );
         func_switch(ui, &mut self.func, func::ADAPTIVE, "Adaptive Stable", "Helps switches that disconnect or don't trigger because of tolerances.");
+        func_switch(
+            ui,
+            &mut self.func,
+            func::BOTTOM,
+            "Hold at the bottom",
+            "Should keep a key pressed while it is all the way down. Hidden in the official driver and not confirmed yet.",
+        );
         ui.separator();
         theme::switch_row(
             ui,
@@ -1600,13 +1642,79 @@ impl Gen2Panel {
         );
     }
 
+    /// What the Fn layers of this profile do beyond the Main layer, in keyboard order.
+    /// Layers that no key on Main opens are left out.
+    fn fn_shortcuts(&self) -> Vec<FnShortcut> {
+        let mut out = Vec::new();
+        let Some(factory) = self.snap.as_ref().and_then(|s| s.factory.first()) else { return out };
+        let Some(main) = self.keymap.first() else { return out };
+        let keys = || self.layout.iter().zip(&self.slots).filter_map(|(k, s)| Some((k, (*s)? as usize)));
+        for (layer, map) in self.keymap.iter().enumerate().skip(1) {
+            let open = gen2::fn_key(self.profile_index(), layer as u8);
+            let Some((hold, _)) = keys().find(|(_, s)| main.get(*s) == Some(&open)) else { continue };
+            for (k, slot) in keys() {
+                let Some(&action) = map.get(slot) else { continue };
+                let plain = action == Action::default() || Some(&action) == main.get(slot) || Some(&action) == factory.get(slot);
+                if !plain && action.fn_layer().is_none() {
+                    out.push(FnShortcut { hold: hold.name.clone(), key: k.name.clone(), action, layer, slot });
+                }
+            }
+        }
+        out
+    }
+
+    fn fn_shortcuts_card(&mut self, ui: &mut egui::Ui, list: &[FnShortcut]) {
+        theme::section(ui, "Shortcuts on the FN layers");
+        theme::help(ui, "Read from your keyboard, for this profile. Click one to change it.");
+        ui.add_space(4.0);
+        let text = |c: &FnShortcut| match gen2::label(&c.action) {
+            t if t.is_empty() => format!("{} + {}", c.hold, c.key),
+            t => format!("{} + {}:  {t}", c.hold, c.key),
+        };
+        ui.horizontal_wrapped(|ui| {
+            for c in list.iter().filter(|c| !c.action.is_keyboard_reset()) {
+                let mut r = ui.button(text(c));
+                if let Some(help) = function_tip(&c.action) {
+                    r = r.on_hover_text(help);
+                }
+                if r.clicked() {
+                    self.layer = c.layer;
+                    self.knob_sel = None;
+                    self.selected = self.slots.iter().position(|s| *s == Some(c.slot as u8)).into_iter().collect();
+                }
+            }
+        });
+        for c in list.iter().filter(|c| c.action.is_keyboard_reset()) {
+            ui.add_space(4.0);
+            ui.separator();
+            let name = format!("{} + {} resets the keyboard", c.hold, c.key);
+            let help = "Built into the keyboard: a factory reset of the settings stored on it. Remove the shortcut to rule out pressing it by accident. Each profile has its own.";
+            theme::setting(ui, &name, help, |ui| {
+                let tip = "Clears this key on its FN layer. Save to keyboard writes it; Reset to factory on that layer brings it back.";
+                if ui.button("Remove shortcut").on_hover_text(tip).clicked() {
+                    self.keymap[c.layer][c.slot] = Action::default();
+                }
+            });
+        }
+    }
+
     fn keymap_editor(&mut self, ui: &mut egui::Ui) {
+        let main = func::main_layer(&self.func);
+        if main != 0 {
+            let profile = self.profile_index();
+            let name = LAYERS[main as usize];
+            theme::setting(ui, "macOS mode is on", &format!("The keyboard uses {name} as its main layer instead of Main."), |ui| {
+                if ui.button("Use Main").on_hover_text("Back to Windows mode. Save to keyboard writes it.").clicked() {
+                    func::set(&mut self.func, func::BASE_LAYER, 4 * profile);
+                }
+            });
+            ui.separator();
+        }
         let layer_name = LAYERS[self.layer];
         theme::setting(ui, "Layer", "Keep an FN key on the Main layer to reach the FN layers.", |ui| {
             for (i, n) in LAYERS.iter().enumerate() {
                 ui.selectable_value(&mut self.layer, i, *n);
             }
-            ui.separator();
             let what = if self.has_knob() { "every key and the knob" } else { "every key" };
             let reset = ui.button("Reset to factory").on_hover_text(format!("Puts {what} on the {layer_name} layer back to the factory layout."));
             if reset.clicked() {
@@ -1625,7 +1733,8 @@ impl Gen2Panel {
                 for z in [1, 0, 2] {
                     let Some(s) = self.knob[z] else { continue };
                     let a = self.keymap[self.layer][s as usize];
-                    let text = format!("{}: {}", ["Press", "Left", "Right"][z], gen2::label(&a));
+                    let name = Some(gen2::label(&a)).filter(|t| !t.is_empty()).unwrap_or_else(|| "nothing".into());
+                    let text = format!("{}: {name}", ["Press", "Left", "Right"][z]);
                     if ui.add(egui::Button::new(text).selected(self.knob_sel == Some(z))).clicked() {
                         self.knob_sel = Some(z);
                         self.selected.clear();
@@ -1643,6 +1752,7 @@ impl Gen2Panel {
             theme::help(ui, if self.has_knob() { "Click a key on the keyboard (or a knob action above), then pick what it should send." } else { "Click a key on the keyboard, then pick what it should send." });
             return;
         };
+        let profile = self.profile_index();
         let current = self.keymap[self.layer][slot];
         let factory = self.snap.as_ref().and_then(|s| s.factory.get(self.layer)?.get(slot).copied()).unwrap_or_default();
         let name = |a: &Action| {
@@ -1672,9 +1782,14 @@ impl Gen2Panel {
                 egui::CollapsingHeader::new(*cat).default_open(true).show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for item in items {
-                            let b = egui::Button::new(&item.label).selected(item.action == current).min_size(Vec2::new(40.0, 24.0));
-                            if ui.add(b).clicked() {
-                                self.keymap[self.layer][slot] = item.action;
+                            let action = item.action.for_profile(profile);
+                            let b = egui::Button::new(&item.label).selected(action == current).min_size(Vec2::new(40.0, 24.0));
+                            let mut r = ui.add(b);
+                            if let Some(help) = function_tip(&action) {
+                                r = r.on_hover_text(help);
+                            }
+                            if r.clicked() {
+                                self.keymap[self.layer][slot] = action;
                             }
                         }
                     });
@@ -1928,6 +2043,7 @@ impl Gen2Panel {
 
     /// Editor card for the advanced key being created (or the DKS key being edited).
     fn draft_editor(&mut self, ui: &mut egui::Ui) {
+        let profile = self.profile_index();
         let Some(mut draft) = self.draft else { return };
         let layer = LAYERS[self.layer];
         let key_name = |i: Option<usize>| i.map_or("click a key".to_string(), |i| self.layout[i].name.clone());
@@ -1966,15 +2082,15 @@ impl Gen2Panel {
                 theme::setting(ui, "Key", if entry.is_some() { "Remove the DKS key to move it to another key." } else { "" }, |ui| {
                     ui.label(theme::strong(slot_name(*slot)));
                 });
-                dks_editor(ui, dks);
+                dks_editor(ui, dks, profile);
                 Some((if entry.is_some() { "Apply" } else { "Create" }, slot.is_some() && !dks.is_empty()))
             }
             Draft::ModTap { key, tap, hold, hold_ms } => {
                 theme::setting(ui, "Key", "", |ui| {
                     ui.label(theme::strong(key_name(*key)));
                 });
-                theme::setting(ui, "Tap", "Sent on a short tap. Starts as what the key sends now.", |ui| action_pick(ui, "mt_tap", tap, true));
-                theme::setting(ui, "Hold", "Sent while the key is held.", |ui| action_pick(ui, "mt_hold", hold, true));
+                theme::setting(ui, "Tap", "Sent on a short tap. Starts as what the key sends now.", |ui| action_pick(ui, "mt_tap", tap, true, profile));
+                theme::setting(ui, "Hold", "Sent while the key is held.", |ui| action_pick(ui, "mt_hold", hold, true, profile));
                 ui.spacing_mut().slider_width = theme::setting_slider_width(ui);
                 theme::setting(ui, "Hold time", "How long a press lasts before it counts as a hold.", |ui| {
                     ui.add(egui::Slider::new(hold_ms, 100..=1000).step_by(10.0).suffix(" ms"));
@@ -1985,7 +2101,7 @@ impl Gen2Panel {
                 theme::setting(ui, "Key", "", |ui| {
                     ui.label(theme::strong(key_name(*key)));
                 });
-                theme::setting(ui, "Toggles", "Starts as what the key sends now.", |ui| action_pick(ui, "tgl_action", action, false));
+                theme::setting(ui, "Toggles", "Starts as what the key sends now.", |ui| action_pick(ui, "tgl_action", action, false, profile));
                 Some(("Create", key.is_some()))
             }
             Draft::MacroBind { .. } => None,
@@ -2434,6 +2550,62 @@ impl Gen2Panel {
     }
 }
 
+/// Factory Fn layers of the A75 Ultra (fw 121) for the demo, which uses layout order as slots.
+fn demo_fn_layers(layout: &[gen2::LayoutKey]) -> [Vec<Action>; 3] {
+    const FN1: [(u16, u8); 11] = [(12, 253), (18, 252), (19, 251), (47, 250), (80, 46), (79, 47), (82, 50), (81, 51), (43, 60), (227, 2), (11, 88)];
+    let layer = |set: &[(u16, u8)]| {
+        let mut l = vec![Action::default(); gen2::KEYS];
+        for (i, k) in layout.iter().enumerate() {
+            if let Some((_, f)) = set.iter().find(|(code, _)| *code == k.code) {
+                l[i] = Action { kind: gen2::kind::FUNCTION, code1: *f, code2: 0 };
+            }
+        }
+        l
+    };
+    [layer(&FN1), layer(&[(41, 8)]), layer(&[])]
+}
+
+/// Slots of a live colour read that are lit but belong to no key.
+fn extra_lights(leds: &[u8], slots: &[Option<u8>]) -> Vec<usize> {
+    leds.chunks_exact(3).enumerate().filter(|(i, c)| **c != [0, 0, 0] && !slots.contains(&Some(*i as u8))).map(|(i, _)| i).collect()
+}
+
+/// One thing an Fn layer does: hold `hold`, press `key`.
+struct FnShortcut {
+    hold: String,
+    key: String,
+    action: Action,
+    layer: usize,
+    slot: usize,
+}
+
+/// Name of an action on a key cap: functions with long names get a short one.
+fn cap_text(a: &Action) -> String {
+    let short = match (a.kind, a.code1) {
+        (gen2::kind::FUNCTION, 3) => "WASD",
+        (gen2::kind::FUNCTION, 46) => "Effect-",
+        (gen2::kind::FUNCTION, 47) => "Effect+",
+        (gen2::kind::FUNCTION, 48) => "Effect",
+        (gen2::kind::FUNCTION, 53) => "No light",
+        (gen2::kind::FUNCTION, 57) => "Dir L",
+        (gen2::kind::FUNCTION, 58) => "Dir R",
+        (gen2::kind::FUNCTION, 59) => "Dir",
+        (gen2::kind::FUNCTION, 85) => "RT",
+        (gen2::kind::FUNCTION, 86) => "Bottom",
+        (gen2::kind::FUNCTION, 87) => "Bottom-",
+        (gen2::kind::FUNCTION, 88) => "Web",
+        (gen2::kind::FUNCTION, 250..=253) => return gen2::label(a).replace("Profile", "Prof"),
+        _ => return gen2::label(a),
+    };
+    short.to_string()
+}
+
+/// Tooltip for a keyboard function, with a word about the ones the official app leaves out.
+fn function_tip(a: &Action) -> Option<String> {
+    let (help, hidden) = gen2::function_help(a)?;
+    Some(if hidden { format!("{help}\nNot offered by the official app; your keyboard may not support it.") } else { help.to_string() })
+}
+
 /// Settings-block field picked from a list, as a setting row. Written back only
 /// when changed, so values outside the list never turn into phantom edits.
 fn func_combo(ui: &mut egui::Ui, block: &mut [u8], field: func::Field, opts: &[(u8, &str)], (id, name, help): (&str, &str, &str)) {
@@ -2462,7 +2634,8 @@ fn func_switch(ui: &mut egui::Ui, block: &mut [u8], field: func::Field, name: &s
 
 /// Picker for one action (same catalog as the Keymap tab). `shortcuts` also lists
 /// the common shortcuts: the official driver documents them for Mod Tap (L22724).
-fn action_pick(ui: &mut egui::Ui, id: impl std::hash::Hash, action: &mut Action, shortcuts: bool) {
+/// The Fn keys in it open the layers of `profile`.
+fn action_pick(ui: &mut egui::Ui, id: impl std::hash::Hash, action: &mut Action, shortcuts: bool, profile: u8) {
     let text = match gen2::label(action) {
         t if t.is_empty() => "nothing".to_string(),
         t => t,
@@ -2471,7 +2644,10 @@ fn action_pick(ui: &mut egui::Ui, id: impl std::hash::Hash, action: &mut Action,
         for (cat, items) in gen2::picker() {
             ui.label(egui::RichText::new(*cat).color(pal().muted));
             for item in items {
-                ui.selectable_value(action, item.action, &item.label);
+                let r = ui.selectable_value(action, item.action.for_profile(profile), &item.label);
+                if let Some(help) = function_tip(&item.action) {
+                    r.on_hover_text(help);
+                }
             }
         }
         if shortcuts {
@@ -2724,7 +2900,7 @@ fn dks_summary(d: &Dks) -> String {
 
 /// DKS editor: the four stage depths, then one row per action with what it
 /// does at each stage. Choosing a longer hold clears the stages it passes.
-fn dks_editor(ui: &mut egui::Ui, dks: &mut Dks) {
+fn dks_editor(ui: &mut egui::Ui, dks: &mut Dks, profile: u8) {
     theme::setting(ui, "Stage depths", "Press and Bottom on the way down, Release and Top on the way back up.", |ui| {
         ui.horizontal_wrapped(|ui| {
             for (i, name) in DKS_STAGES.iter().enumerate() {
@@ -2750,7 +2926,7 @@ fn dks_editor(ui: &mut egui::Ui, dks: &mut Dks) {
         }
         ui.end_row();
         for (k, bind) in dks.binds.iter_mut().enumerate() {
-            action_pick(ui, ("dks_action", k), &mut bind.action, false);
+            action_pick(ui, ("dks_action", k), &mut bind.action, false, profile);
             let active = bind.action.kind != 0;
             for stage in 0..4 {
                 // Inside an earlier, longer hold: nothing can start here.
@@ -2896,5 +3072,85 @@ mod tests {
         assert!(p.keymap == k0 && p.func == f0 && p.colors == c0);
         assert!(p.mt == mt0 && p.tgl == tgl0 && p.dks == dks0 && p.macros == m0);
         assert!(!p.dirty(), "nothing left to save");
+    }
+
+    /// The demo keyboard as it would answer on `profile`: its own Fn keys in the
+    /// keymap, and profile 1's factory layout (the only one Kraken reads).
+    fn on_profile(profile: u8) -> Gen2Panel {
+        let mut p = Gen2Panel::new(egui::Context::default(), true, false);
+        let mut s = p.snap.take().unwrap();
+        s.profile = profile;
+        s.func[1] = 4 * profile;
+        s.keymap = s.factory.iter().map(|l| l.iter().map(|a| a.for_profile(profile)).collect()).collect();
+        p.apply(s);
+        p
+    }
+
+    fn slot_of(p: &Gen2Panel, name: &str) -> usize {
+        p.slots[p.layout.iter().position(|k| k.name == name).unwrap()].unwrap() as usize
+    }
+
+    /// Fn keys open their own profile's layers: untouched ones aren't "changed", and
+    /// settings from another profile (copy, back-up, official export) are re-pointed.
+    #[test]
+    fn fn_keys_follow_the_profile() {
+        let p1 = on_profile(0);
+        let mut p = on_profile(2);
+        let (fn1, a) = (slot_of(&p, "FN1"), slot_of(&p, "A"));
+        assert!(p.snap.as_ref().unwrap().factory == p.keymap, "factory layout of this profile");
+        assert_eq!(p.keymap[0][fn1], gen2::fn_key(2, 1));
+
+        let mut g = p1.export_backup().unwrap();
+        let own = gen2::fn_key(0, 2);
+        g.keymap[0][a] = [own.kind, own.code1, own.code2];
+        gen2::set_tgl_entry(&mut g.tgl, 0, own);
+        gen2::set_mt_entry(&mut g.mt, 5, own, own);
+        assert_eq!(p.import_backup(&g).unwrap(), Vec::<String>::new());
+        assert_eq!((p.keymap[0][fn1], p.keymap[0][a]), (gen2::fn_key(2, 1), gen2::fn_key(2, 2)));
+        assert_eq!((gen2::tgl_entry(&p.tgl, 0), gen2::mt_entry(&p.mt, 5).1), (gen2::fn_key(2, 2), gen2::fn_key(2, 2)));
+    }
+
+    /// Fn shortcuts come from the keyboard's layers; the reset one can be cleared.
+    #[test]
+    fn fn_shortcuts_are_listed() {
+        let mut p = on_profile(1);
+        let text = |p: &Gen2Panel| p.fn_shortcuts().iter().map(|c| format!("{} + {}: {}", c.hold, c.key, gen2::label(&c.action))).collect::<Vec<_>>();
+        let list = text(&p);
+        for want in ["FN1 + I: Profile 1", "FN1 + Tab: Color+", "FN1 + H: WebDriver", "FN2 + Esc: Reset"] {
+            assert!(list.iter().any(|t| t == want), "{want} in {list:?}");
+        }
+        assert_eq!(list.len(), 12);
+        let c = p.fn_shortcuts().into_iter().find(|c| c.action.is_keyboard_reset()).unwrap();
+        p.keymap[c.layer][c.slot] = Action::default();
+        assert_eq!((text(&p).len(), p.keymap_dirty_layers()), (11, vec![2]));
+        // A layer no key opens has no shortcuts.
+        let fn1 = slot_of(&p, "FN1");
+        p.keymap[0][fn1] = Action::default();
+        assert!(text(&p).is_empty());
+    }
+
+    /// Lights beyond the printed keys (a logo or side strip) are found by their slots.
+    #[test]
+    fn lights_outside_the_keys() {
+        let slots = [Some(0), None, Some(2)];
+        let mut leds = vec![0u8; 15];
+        leds[0..3].copy_from_slice(&[9, 9, 9]);
+        assert_eq!(extra_lights(&leds, &slots), Vec::<usize>::new());
+        leds[5] = 1; // slot 1
+        leds[12] = 200; // slot 4
+        assert_eq!(extra_lights(&leds, &slots), vec![1, 4]);
+    }
+
+    /// Function names on a 1u key: short enough for one line.
+    #[test]
+    fn function_names_fit_a_key() {
+        let f = |c, c2| Action { kind: gen2::kind::FUNCTION, code1: c, code2: c2 };
+        for i in gen2::picker().iter().flat_map(|(_, i)| i).filter(|i| i.action.kind == gen2::kind::FUNCTION) {
+            let t = cap_text(&i.action);
+            assert!((1..=8).contains(&t.len()), "{} -> {t}", i.label);
+        }
+        assert_eq!((cap_text(&f(250, 0)), cap_text(&f(47, 0)), cap_text(&f(255, 6))), ("Prof 4".to_string(), "Effect+".to_string(), "FN2".to_string()));
+        // Anything else keeps its name.
+        assert_eq!(cap_text(&Action { kind: gen2::kind::KEY, code1: 0, code2: 4 }), "A");
     }
 }
