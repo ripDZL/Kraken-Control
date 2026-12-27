@@ -2567,7 +2567,7 @@ fn demo_fn_layers(layout: &[gen2::LayoutKey]) -> [Vec<Action>; 3] {
 
 /// Slots of a live colour read that are lit but belong to no key.
 fn extra_lights(leds: &[u8], slots: &[Option<u8>]) -> Vec<usize> {
-    leds.chunks_exact(3).enumerate().filter(|(i, c)| **c != [0, 0, 0] && !slots.contains(&Some(*i as u8))).map(|(i, _)| i).collect()
+    leds.as_chunks::<3>().0.iter().enumerate().filter(|(i, c)| **c != [0, 0, 0] && !slots.contains(&Some(*i as u8))).map(|(i, _)| i).collect()
 }
 
 /// One thing an Fn layer does: hold `hold`, press `key`.

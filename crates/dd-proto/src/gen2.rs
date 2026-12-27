@@ -598,9 +598,9 @@ pub fn tables_for_profile(mt: &mut [u8], tgl: &mut [u8], dks: &mut [u8], profile
         let a = Action::from_bytes(b).for_profile(profile);
         b.copy_from_slice(&[a.kind, a.code1, a.code2]);
     };
-    mt.chunks_exact_mut(3).for_each(fix);
-    tgl.chunks_exact_mut(3).for_each(fix);
-    for e in dks.chunks_exact_mut(DKS_ENTRY) {
+    mt.as_chunks_mut::<3>().0.iter_mut().for_each(|b| fix(b));
+    tgl.as_chunks_mut::<3>().0.iter_mut().for_each(|b| fix(b));
+    for e in dks.as_chunks_mut::<DKS_ENTRY>().0 {
         for a in DKS_ACTIONS {
             fix(&mut e[a..a + 3]);
         }
