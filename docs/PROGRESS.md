@@ -242,3 +242,9 @@
 - New: Keymap card "Shortcuts on the FN layers" (`fn_shortcuts`), Remove shortcut for the keyboard's reset, tooltips for functions (`gen2::function_help`), short cap names (`cap_text`), "Hold at the bottom" (`func::BOTTOM`), macOS-mode note (`func::BASE_LAYER`), re-read 5 s after an `A2` reset report, build date / controller, USB collections and lit slots outside the keys in the log.
 - `func::SYSTEM_MODE` renamed `BASE_LAYER` (it was unused and its comment only fits profile 1).
 - Layer row of the Keymap page no longer overflows at 960 wide with the monospaced font. Screenshots: Dark Grey / Black-Plumb at 1180 and 960.
+
+## 2026-12-27 (branch `dev`): key check, switch type
+- User on c4ba8b4: connects, new log lines there; none of the three hardware checks run yet (no Save, no Lighting lit-slot line). `rtsshooks64.dll` still loaded, private 64.8 MB as before.
+- `app/src/keycheck.rs` (pure logic + card, 5 tests): waiting / down / good / short / not back up. Short = 0.4 mm less than the median of the released keys (at least 8, never above the switch travel), so a board that reads low everywhere isn't flagged. Runs on the `A0` travel reports; live depth is switched on for it and off afterwards. Key events are kept from the window meanwhile (`block_typing`), so Space / Enter / Tab don't press buttons. Result goes to the log on Done or when the page is left.
+- `Trigger::set_switch_type` / `switch_travel_mm`; press / release sliders end at the switch travel. Tick rate has a help text (from string 17013).
+- Demo: `--g2check` (one short key, one that stays down, three waiting). Screenshots: Dark Grey 1180, Colour-blind Light 960, Black-Plumb 960.

@@ -47,7 +47,7 @@ Impl: `crates/dd-proto/src/gen2.rs`, `app/src/device2.rs`, `app/src/ui2.rs`. Dat
 | never | — | — | EE reset, 5F boot, 80–84 firmware, A8/A9 calibration, group-6 `0F FF` factory settings, 01/02 "fast model" (unused by official) |
 
 ## Key trigger (8 B)
-- `[0]` 0xA0 | switch type (0 Qian 4.00 mm, 1 BeiDou 3.60 mm for type 101)
+- `[0]` 0xA0 | switch type (0 Qian 4.00 mm, 1 BeiDou 3.60 mm for type 101). Official picker "Switch Type(Selected Keys)" (17052, L20200; `tc` L19883-19914): sets the type on the selected keys, pulls actuation in to `travel - bottom dead zone` and press / release to the travel, writes at once. String 17065: recalibrate after swapping a switch. Kraken: `Trigger::set_switch_type`, Performance > Selected keys, written with Save; import leaves the type alone (it describes the hardware)
 - `[1]` priority<<4 | key_mode (0 off, 1 RT, 2 continuous RT)
 - `[2]`,`[3]&1` actuation−1 (0.01 mm); `[3]` bits 3–4 press precision, 1–2 release precision (0: 0.01, 1: 0.005, 2: 0.001 mm; UI only for types 107+)
 - `[4]`,`[5]&1` RT press−1; `[5]>>1` top dead zone (0.01 mm, max 50)

@@ -2510,6 +2510,9 @@ impl App {
     /// plenty for this UI and keeps the atlas small.
     pub fn input_hook(&mut self, raw_input: &mut egui::RawInput) {
         raw_input.max_texture_side = Some(raw_input.max_texture_side.map_or(2048, |m| m.min(2048)));
+        if self.board == Board::Gen2 && self.gen2.checking() {
+            crate::keycheck::block_typing(&mut raw_input.events);
+        }
     }
 
     /// One UI frame.

@@ -8,6 +8,7 @@ mod device;
 mod device2;
 mod hid;
 mod icon;
+mod keycheck;
 mod log;
 mod mem;
 mod raster;

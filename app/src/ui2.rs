@@ -10,6 +10,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Str
 
 use crate::device2::{self, Cmd, Event, Snapshot, Table};
 use crate::backup;
+use crate::keycheck::{Click, KeyCheck};
 use crate::store::{self, LightPreset2};
 use crate::theme::{self, pal, Cap, Page, PresetAction};
 
@@ -98,6 +99,8 @@ pub struct Gen2Panel {
     live_depth: bool,
     depth_sent: bool,
     depth: Vec<f32>,
+    /// Key check in progress (Performance page).
+    check: Option<KeyCheck>,
     body_at: Instant,
     /// Knob press / left / right matrix slots.
     knob: [Option<u8>; 3],
@@ -248,6 +251,7 @@ impl Gen2Panel {
             live_depth: std::env::args().any(|a| a == "--live-depth") || (live_depth && !demo),
             depth_sent: false,
             depth: vec![0.0; gen2::KEYS],
+            check: None,
             body_at: Instant::now(),
             knob: [None; 3],
             untested_ok: false,
@@ -363,6 +367,10 @@ impl Gen2Panel {
         };
         self.connected = Some(snap.board.name);
         self.apply(snap);
+        // `--g2check` opens the key check on the Performance page (screenshots).
+        if self.demo && std::env::args().any(|a| a == "--g2check") {
+            self.check_clicked();
+        }
         // `--g2draft=dks|rs|oks|socd|mt|tgl|macro` opens an editor on the Advanced keys page (screenshots).
         self.draft = match std::env::args().find_map(|a| a.strip_prefix("--g2draft=").map(str::to_string)).as_deref() {
             Some("dks") => Some(Draft::Dks { slot: Some(q), entry: Some(0), dks: demo_dks }),
@@ -511,15 +519,7 @@ impl Gen2Panel {
                         s.macros = back;
                     }
                 }
-                Event::Travel(list) => {
-                    if let Some((main, profile)) = self.snap.as_ref().and_then(|s| Some((s.factory.first()?, s.profile))) {
-                        for (key, travel) in list {
-                            if let Some(slot) = gen2::travel_slot(main, key.for_profile(profile)) {
-                                self.depth[slot] = f32::from(travel) / 100.0;
-                            }
-                        }
-                    }
-                }
+                Event::Travel(list) => self.on_travel(list),
                 Event::Leds(d) => {
                     self.led_pending = None;
                     self.led_off = d.is_empty();
@@ -603,10 +603,77 @@ impl Gen2Panel {
         self.demo
     }
 
+    /// Key travel reports from the keyboard.
+    fn on_travel(&mut self, list: Vec<(Action, u16)>) {
+        let Some((main, profile)) = self.snap.as_ref().and_then(|s| Some((s.factory.first()?, s.profile))) else { return };
+        for (key, travel) in list {
+            if let Some(slot) = gen2::travel_slot(main, key.for_profile(profile)) {
+                self.depth[slot] = f32::from(travel) / 100.0;
+                if let Some(c) = self.check.as_mut() {
+                    c.push(slot, self.depth[slot], Instant::now());
+                }
+            }
+        }
+    }
+
+    /// A key check is running and on screen.
+    pub fn checking(&self) -> bool {
+        self.check.is_some() && self.tab == Tab::Performance && self.snap.is_some()
+    }
+
+    fn start_check(&mut self) {
+        self.check = Some(KeyCheck::new(gen2::KEYS));
+        self.depth.fill(0.0);
+        self.selected.clear();
+    }
+
+    /// "Start check" / "Start again"; the demo has a nearly finished one to show.
+    fn check_clicked(&mut self) {
+        self.start_check();
+        if self.demo {
+            self.demo_check();
+        }
+    }
+
+    /// Ends the check and leaves its result in the log.
+    fn end_check(&mut self) {
+        if let Some(r) = self.check_report().filter(|r| r.done > 0) {
+            crate::log::line(format!("key check: {}", r.line()));
+        }
+        self.check = None;
+    }
+
+    fn check_report(&self) -> Option<crate::keycheck::Report> {
+        let key = |(k, s): (&gen2::LayoutKey, &Option<u8>)| {
+            let slot = (*s)? as usize;
+            Some(crate::keycheck::Key { slot, name: k.name.clone(), full: self.triggers.get(slot)?.switch_travel_mm() })
+        };
+        let keys: Vec<_> = self.layout.iter().zip(&self.slots).filter_map(key).collect();
+        Some(self.check.as_ref()?.report(&keys, Instant::now()))
+    }
+
+    /// Demo mode: a check that is nearly done, with one key of each kind.
+    fn demo_check(&mut self) {
+        let old = Instant::now().checked_sub(Duration::from_secs(10)).unwrap_or_else(Instant::now);
+        let Some(c) = self.check.as_mut() else { return };
+        for (i, (k, slot)) in self.layout.iter().zip(&self.slots).enumerate() {
+            let Some(slot) = slot.map(|s| s as usize) else { continue };
+            let full = self.triggers[slot].switch_travel_mm();
+            let (deepest, rest) = match k.name.as_str() {
+                "W" | "A" | "S" | "D" | "F9" | "F10" | "End" => continue,
+                "G" => (full - 0.9, 0.0),
+                "L" => (full - 0.05, 0.42),
+                _ => (full - 0.01 * (i % 9) as f32, 0.0),
+            };
+            c.push(slot, deepest, old);
+            c.push(slot, rest, old);
+        }
+    }
+
     /// Starts or stops live key depth on the worker to match the page. The gen-2
     /// page not being drawn (other board shown) counts as leaving it.
     fn sync_depth(&mut self, ctx: &egui::Context) {
-        let want = self.live_depth && self.tab == Tab::Performance && self.snap.is_some() && self.body_at.elapsed() < Duration::from_millis(500);
+        let want = (self.live_depth || self.check.is_some()) && self.tab == Tab::Performance && self.snap.is_some() && self.body_at.elapsed() < Duration::from_millis(500);
         if self.demo {
             self.demo_depth(want, ctx);
             return;
@@ -628,7 +695,11 @@ impl Gen2Panel {
         for (i, name) in ["W", "A", "S", "D"].iter().enumerate() {
             let Some(slot) = self.layout.iter().position(|k| k.name == *name).and_then(|i| self.slots[i]) else { continue };
             let phase = t * 1.3 + i as f32 * 1.7;
-            self.depth[slot as usize] = ((phase.sin() * 0.5 + 0.5) * 4.3 - 0.3).clamp(0.0, 4.0);
+            let mm = ((phase.sin() * 0.5 + 0.5) * 4.3 - 0.3).clamp(0.0, 4.0);
+            self.depth[slot as usize] = mm;
+            if let Some(c) = self.check.as_mut() {
+                c.push(slot as usize, mm, Instant::now());
+            }
         }
         ctx.request_repaint_after(Duration::from_millis(33));
     }
@@ -803,6 +874,7 @@ impl Gen2Panel {
         }
         if page != self.tab {
             self.knob_sel = None;
+            self.end_check();
         }
         self.tab = page;
     }
@@ -1236,6 +1308,7 @@ impl Gen2Panel {
     /// Line under the keyboard explaining what the keys show on this page.
     fn keyboard_legend(&self) -> Option<&'static str> {
         match self.tab {
+            Tab::Performance if self.checking() => Some("The number is how far a key went down, in mm. Outlined keys are done; a word on a key says what is wrong."),
             Tab::Performance if self.live_depth => Some("Live key depth: the shading shows how far each key is pressed and changes colour past its actuation point (the line across the key)."),
             Tab::Performance => Some("Big number: actuation point in mm. Small pair: Rapid Trigger press and release sensitivity (C = continuous). Drag a box or Ctrl+click to select more keys."),
             Tab::Keymap if self.has_knob() => Some("Keys show what they send on this layer. Outlined keys differ from the factory layout. Click the knob's left, middle or right part for turning and pressing."),
@@ -1251,7 +1324,8 @@ impl Gen2Panel {
         let unit = theme::key_unit(ui);
         let rows = self.layout.iter().map(|k| k.y + k.h).fold(0.0, f32::max);
         let size = Vec2::new(16.25 * unit, (rows + 0.2) * unit);
-        let drag_select = self.tab == Tab::Performance;
+        let checking = self.checking();
+        let drag_select = self.tab == Tab::Performance && !checking;
         let (resp, painter) = ui.allocate_painter(size, if drag_select { Sense::click_and_drag() } else { Sense::click() });
         theme::plate(&painter, resp.rect);
         let origin = resp.rect.min;
@@ -1285,6 +1359,7 @@ impl Gen2Panel {
             let selected = match self.tab {
                 Tab::Advanced => self.draft_keys().contains(&i),
                 Tab::Lighting | Tab::Profiles | Tab::Settings => false,
+                Tab::Performance if checking => false,
                 Tab::Performance if marquee.is_some() => boxed.contains(&i) || (additive && self.selected.contains(&i)),
                 _ => self.knob_sel.is_none() && self.selected.contains(&i),
             };
@@ -1298,6 +1373,8 @@ impl Gen2Panel {
             // a cue that doesn't rely on colour.
             let changed = self.tab == Tab::Keymap && self.factory_action(self.layer, i).is_some_and(|f| f != self.key_action(self.layer, i).unwrap_or_default());
             let edge = ((tag.is_some() && self.tab == Tab::Advanced) || changed).then_some(teal);
+            let state = slot.filter(|_| checking).and_then(|s| Some((s, self.check.as_ref()?.state(s, self.triggers.get(s)?.switch_travel_mm(), live_now))));
+            let (edge, problem) = state.map_or((edge, None), |(_, s)| crate::keycheck::mark(s));
             let cap = Cap { fill: key_color, selected, hovered: r.hovered(), edge, empty: slot.is_none() };
             // Text goes on the top face.
             let rect = theme::keycap(&painter, rect, cap);
@@ -1309,10 +1386,24 @@ impl Gen2Panel {
             let label = base.map(|a| gen2::label(&a)).filter(|s| !s.is_empty()).unwrap_or_else(|| k.name.clone());
             let top_left = rect.left_top() + Vec2::splat(pad);
             match self.tab {
+                Tab::Performance if checking => {
+                    let Some((s, t)) = slot.and_then(|s| self.triggers.get(s).map(|t| (s, t))) else { continue };
+                    let (full, deepest) = (t.switch_travel_mm(), self.check.as_ref().map_or(0.0, |c| c.deepest(s)));
+                    theme::depth_overlay_to(&painter, rect, self.depth[s], t.actuation_mm(), full);
+                    let ink = if deepest > 0.0 { pal().key_legend } else { pal().muted };
+                    fit_text(&painter, top_left, Align2::LEFT_TOP, &label, max_w, small, ink);
+                    if deepest > 0.0 {
+                        let color = if problem.is_some() { pal().unsaved } else { pal().text };
+                        let value = painter.text(rect.left_bottom() + Vec2::new(pad, -pad), Align2::LEFT_BOTTOM, format!("{deepest:.2}"), FontId::proportional(big), color);
+                        if let Some(word) = problem {
+                            painter.text(egui::pos2(rect.right() - pad, value.top()), Align2::RIGHT_BOTTOM, word, FontId::proportional(tiny), color);
+                        }
+                        let _ = r.clone().on_hover_text(format!("{label}: went down {deepest:.2} of {full:.2} mm"));
+                    }
+                }
                 Tab::Performance => {
                     if let Some((s, t)) = slot.and_then(|s| self.triggers.get(s).map(|t| (s, t))).filter(|_| self.live_depth) {
-                        let full = gen2::SWITCHES.get(t.switch_type() as usize).map_or(400, |w| w.1) as f32 / 100.0;
-                        theme::depth_overlay_to(&painter, rect, self.depth.get(s).copied().unwrap_or(0.0), t.actuation_mm(), full);
+                        theme::depth_overlay_to(&painter, rect, self.depth.get(s).copied().unwrap_or(0.0), t.actuation_mm(), t.switch_travel_mm());
                     }
                     let name = fit_text(&painter, top_left, Align2::LEFT_TOP, &label, max_w, small, pal().key_legend);
                     if let Some(t) = slot.and_then(|s| self.triggers.get(s)) {
@@ -1438,6 +1529,7 @@ impl Gen2Panel {
                     self.draft_pick(i);
                 }
             }
+            Tab::Performance if checking => {}
             Tab::Performance => match clicked {
                 Some(i) if additive => {
                     if !self.selected.remove(&i) {
@@ -1505,6 +1597,18 @@ impl Gen2Panel {
     /// Performance page: "Selected keys" and "Whole keyboard" cards, side by side
     /// when there is room (same layout as the original A75 boards).
     fn performance(&mut self, ui: &mut egui::Ui) {
+        if let Some(report) = self.check_report() {
+            // A key that stays down is only noticed after a while without reports.
+            ui.ctx().request_repaint_after(Duration::from_millis(500));
+            let mut click = Click::None;
+            theme::card(ui, |ui| click = crate::keycheck::card(ui, &report));
+            match click {
+                Click::None => {}
+                Click::Again => self.check_clicked(),
+                Click::Done => self.end_check(),
+            }
+            return;
+        }
         if ui.available_width() > 860.0 {
             ui.columns(2, |c| {
                 theme::card(&mut c[0], |ui| self.travel_card(ui));
@@ -1537,12 +1641,7 @@ impl Gen2Panel {
         let names: Vec<&str> = self.selected.iter().filter(|&&i| self.slots[i].is_some()).take(6).map(|&i| self.layout[i].name.as_str()).collect();
         let more = sel.len().saturating_sub(names.len());
         let list = if more > 0 { format!("{} and {more} more", names.join(", ")) } else { names.join(", ") };
-        let switch = if sel.iter().all(|&s| self.triggers[s].switch_type() == first.switch_type()) {
-            gen2::SWITCHES.get(first.switch_type() as usize).map_or("Unknown switch".to_string(), |s| format!("{} switch, {} mm travel", s.0, theme::mm(f32::from(s.1) / 100.0)))
-        } else {
-            "Mixed switches".to_string()
-        };
-        theme::help(ui, format!("{list}. {switch}. Ctrl+click adds more keys."));
+        theme::help(ui, format!("{list}. Ctrl+click adds more keys."));
         ui.separator();
 
         let mut mode = first.mode();
@@ -1560,6 +1659,8 @@ impl Gen2Panel {
         });
 
         ui.spacing_mut().slider_width = theme::setting_slider_width(ui);
+        let travel = sel.iter().map(|&s| self.triggers[s].switch_travel_mm()).fold(gen2::RT_MM.1, f32::min);
+        let rt_mm = (gen2::RT_MM.0, travel);
         let max_ap = sel.iter().map(|&s| gen2::max_actuation_mm(&self.triggers[s])).fold(gen2::ACTUATION_MM.1, f32::min);
         let rt = mode != RtMode::Off;
         type Row = (&'static str, &'static str, fn(&Trigger) -> f32, fn(&mut Trigger, f32), (f32, f32), bool);
@@ -1572,8 +1673,8 @@ impl Gen2Panel {
                 (gen2::ACTUATION_MM.0, max_ap),
                 true,
             ),
-            ("Press sensitivity", "Rapid Trigger: how far you press again to re-trigger the key.", Trigger::press_mm, Trigger::set_press_mm, gen2::RT_MM, rt),
-            ("Release sensitivity", "Rapid Trigger: how far the key rises before it resets.", Trigger::release_mm, Trigger::set_release_mm, gen2::RT_MM, rt),
+            ("Press sensitivity", "Rapid Trigger: how far you press again to re-trigger the key.", Trigger::press_mm, Trigger::set_press_mm, rt_mm, rt),
+            ("Release sensitivity", "Rapid Trigger: how far the key rises before it resets.", Trigger::release_mm, Trigger::set_release_mm, rt_mm, rt),
             ("Top dead zone", "Travel at the top of the press that is ignored.", Trigger::top_dz_mm, Trigger::set_top_dz_mm, gen2::DEADZONE_MM, true),
             (
                 "Bottom dead zone",
@@ -1604,6 +1705,20 @@ impl Gen2Panel {
         if !rt {
             theme::help(ui, "Rapid Trigger is off, so the two sensitivity values are not used.");
         }
+        let types: BTreeSet<u8> = sel.iter().map(|&s| self.triggers[s].switch_type()).collect();
+        let name = |t: u8| gen2::SWITCHES.get(t as usize).map_or(format!("Type {t}"), |s| format!("{} ({:.1} mm)", s.0, f32::from(s.1) / 100.0));
+        theme::setting(ui, "Switch type", "The switch fitted under these keys; it sets how far they can travel. After swapping switches, also calibrate the keyboard in the official driver.", |ui| {
+            let cur = if types.len() == 1 { name(first.switch_type()) } else { "Mixed".to_string() };
+            egui::ComboBox::from_id_salt("g2_switch").selected_text(cur).show_ui(ui, |ui| {
+                for t in 0..gen2::SWITCHES.len() as u8 {
+                    if ui.selectable_label(types.len() == 1 && types.contains(&t), name(t)).clicked() {
+                        for &s in &sel {
+                            self.triggers[s].set_switch_type(t);
+                        }
+                    }
+                }
+            });
+        });
         // Keep actuation inside travel minus bottom dead zone (only after an edit,
         // so selecting a key never changes it by itself).
         for &s in sel.iter().filter(|_| edited) {
@@ -1640,6 +1755,11 @@ impl Gen2Panel {
             "Show live key depth",
             "Press keys on your keyboard to see how far each one goes down. The shading changes colour once a key passes its actuation point (the line across it).",
         );
+        theme::setting(ui, "Key check", "Press every key once to find keys that don't go all the way down or stay slightly pressed.", |ui| {
+            if ui.button("Start check").clicked() {
+                self.check_clicked();
+            }
+        });
     }
 
     /// What the Fn layers of this profile do beyond the Main layer, in keyboard order.
@@ -2537,7 +2657,7 @@ impl Gen2Panel {
     /// Settings › Keyboard (anti-shake and Adaptive Stable are on Performance › Whole keyboard).
     fn settings(&mut self, ui: &mut egui::Ui) {
         func_combo(ui, &mut self.func, func::POLLING, func::POLLING_RATES, ("g2_poll", "Polling rate", "Changing the polling rate makes the keyboard reconnect."));
-        func_combo(ui, &mut self.func, func::TICK, func::TICK_RATES, ("g2_tick", "Tick rate", ""));
+        func_combo(ui, &mut self.func, func::TICK, func::TICK_RATES, ("g2_tick", "Tick rate", "Helps games that miss very short key presses. A higher rate helps more."));
         for (field, name, help) in [
             (func::LOCK_WIN, "Lock Win key", "The Win key does nothing while this is on."),
             (func::LOCK_ALT_TAB, "Lock Alt+Tab", "Alt+Tab does nothing while this is on."),
@@ -3152,5 +3272,20 @@ mod tests {
         assert_eq!((cap_text(&f(250, 0)), cap_text(&f(47, 0)), cap_text(&f(255, 6))), ("Prof 4".to_string(), "Effect+".to_string(), "FN2".to_string()));
         // Anything else keeps its name.
         assert_eq!(cap_text(&Action { kind: gen2::kind::KEY, code1: 0, code2: 4 }), "A");
+    }
+
+    /// Key check: fed by the same depth reports as the live view, ends with the page.
+    #[test]
+    fn key_check_follows_the_keyboard() {
+        let mut p = on_profile(2);
+        assert!(!p.checking());
+        p.start_check();
+        assert!(p.checking());
+        let (a, fn1) = (p.keymap[0][slot_of(&p, "A")], gen2::fn_key(2, 1));
+        p.on_travel(vec![(a, 120), (a, 398), (a, 3), (fn1, 395), (fn1, 0)]);
+        let r = p.check_report().unwrap();
+        assert_eq!((r.done, r.total, r.short.len()), (2, p.slots.iter().flatten().count(), 0));
+        p.set_page(Tab::Keymap);
+        assert!(!p.checking() && p.check.is_none());
     }
 }

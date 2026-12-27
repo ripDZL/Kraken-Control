@@ -323,6 +323,31 @@ impl Trigger {
         self.0[0] & 0x0F
     }
 
+    /// Full travel of the switch set for this key, mm (4.0 for a type Kraken doesn't know).
+    pub fn switch_travel_mm(&self) -> f32 {
+        SWITCHES.get(self.switch_type() as usize).map_or(400, |s| s.1) as f32 / 100.0
+    }
+
+    /// Sets the switch type (index into `SWITCHES`) and, like the official picker
+    /// (L19883-19914), pulls in values the switch can't reach.
+    pub fn set_switch_type(&mut self, i: u8) {
+        if i as usize >= SWITCHES.len() {
+            return;
+        }
+        self.0[0] = (self.0[0] & 0xF0) | i;
+        let travel = self.switch_travel_mm();
+        if self.press_mm() > travel {
+            self.set_press_mm(travel);
+        }
+        if self.release_mm() > travel {
+            self.set_release_mm(travel);
+        }
+        let max = max_actuation_mm(self);
+        if self.actuation_mm() > max + 0.001 {
+            self.set_actuation_mm(max);
+        }
+    }
+
     pub fn mode(&self) -> RtMode {
         match self.0[1] & 0x0F {
             0 => RtMode::Off,
@@ -404,8 +429,7 @@ pub const DEADZONE_MM: (f32, f32) = (0.0, 0.5);
 
 /// Max actuation for a key: switch travel minus bottom dead zone.
 pub fn max_actuation_mm(t: &Trigger) -> f32 {
-    let travel = SWITCHES.get(t.switch_type() as usize).map_or(400, |s| s.1) as f32 / 100.0;
-    (travel - t.bottom_dz_mm()).min(ACTUATION_MM.1)
+    (t.switch_travel_mm() - t.bottom_dz_mm()).min(ACTUATION_MM.1)
 }
 
 pub fn parse_triggers(data: &[u8]) -> Vec<Trigger> {
@@ -1524,6 +1548,33 @@ mod tests {
         assert!(function_help(&f(85)).unwrap().1 && !function_help(&f(47)).unwrap().1);
         assert_eq!((f(8).is_keyboard_reset(), f(9).is_keyboard_reset()), (true, false));
         assert!(function_help(&Action { kind: kind::KEY, code1: 0, code2: 85 }).is_none());
+    }
+
+    /// Official switch picker (L19883-19914): the type goes into the low nibble of `[0]`,
+    /// and values deeper than the new switch travels are pulled in.
+    #[test]
+    fn switch_type_limits_the_travel() {
+        let mut t = Trigger([0xA0, 0x21, 0, 0, 0, 0, 0, 0]);
+        t.set_actuation_mm(3.9);
+        t.set_press_mm(3.8);
+        t.set_release_mm(0.5);
+        t.set_bottom_dz_mm(0.2);
+        let before = t;
+        assert_eq!((t.switch_type(), t.switch_travel_mm()), (0, 4.0));
+        t.set_switch_type(1);
+        assert_eq!((t.0[0], t.0[1], t.switch_type(), t.switch_travel_mm()), (0xA1, 0x21, 1, 3.6));
+        let near = |a: f32, b: f32| (a - b).abs() < 0.001;
+        assert!(near(t.actuation_mm(), 3.4) && near(t.press_mm(), 3.6), "{} {}", t.actuation_mm(), t.press_mm());
+        assert!(near(t.release_mm(), 0.5) && near(t.bottom_dz_mm(), 0.2));
+        // A longer switch changes the type only.
+        let mut b = t;
+        b.set_switch_type(0);
+        assert_eq!((b.0[0], &b.0[1..]), (0xA0, &t.0[1..]));
+        // Unknown types keep the longest travel and are never written.
+        let mut u = before;
+        u.set_switch_type(9);
+        assert_eq!(u, before);
+        assert_eq!(Trigger([0xA7, 0, 0, 0, 0, 0, 0, 0]).switch_travel_mm(), 4.0);
     }
 
     #[test]

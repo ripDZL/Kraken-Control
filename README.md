@@ -94,7 +94,9 @@ product ID.
 
 **A75 Ultra (2025)**
 
-- Rapid Trigger off / on / continuous, top and bottom dead zones.
+- Rapid Trigger off / on / continuous, top and bottom dead zones, switch type per key.
+- Key check: press every key once to find ones that don't go all the way down or
+  don't come back up.
 - Four layers (Main, FN1–FN3) and the knob (press, turn left, turn right).
 - Lists the shortcuts your keyboard already has on its FN layers, and can remove its factory-reset shortcut.
 - Shortcuts: one key sends a combination such as Ctrl+Shift+S; common ones are

@@ -60,3 +60,4 @@ Current state and handoff. History is in PROGRESS.md.
 ## Handoff (2026-12-27)
 - `dev`: hidden-feature scan done (protocol-gen2 "Hidden features"), FN keys fixed on profiles 2-4, FN shortcut card, "Hold at the bottom", function tooltips. Hardware checks in TODO (three new lines). Next look: the user's `log.txt` for `USB collection`, `firmware built`, `lit slots outside the keys`.
 - Still: no version bump, merge or release until the user says.
+- Same day: key check (`keycheck.rs`, demo `--g2check`) and switch type per key on `dev`. Read the user's `log.txt` for `key check:` next.

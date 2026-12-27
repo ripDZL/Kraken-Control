@@ -62,7 +62,11 @@
 - [x] Hidden-feature scan (2026-12-27, `dev`): protocol-gen2 "Hidden features". No unknown commands were sent, by design.
 - [ ] Hardware (A75 Ultra 2025, `dev`): Keymap lists the FN shortcuts; "Remove shortcut" on FN2 + Esc + Save -> "verified by read-back" (each profile). On profile 2: FN1 / FN2 are not outlined, FN1 + key works after loading a copy from profile 1.
 - [ ] Hardware: "Hold at the bottom" on + Save -> verified; any difference with Rapid Trigger and a 0.1 mm release? Functions RT on/off, Bottom mode, ~, Search, screenshots on a spare key: which ones work on fw 121? Then name them as confirmed or drop them.
-- [ ] Log after opening Lighting with an effect on: `lit slots outside the keys` (empty = no logo / side light), `USB collection ...`, `firmware built ...`.
+- [x] Log at connect (user, c4ba8b4, 2026-12-27): built Apr 15 2026, GL8KH-PRO; collections 0001/000c, 0001/0000 (65/65, settings), 000c/0001, 0001/0006 (16, NKRO), 0001/0080, 0001/0002, 0001/0006 (9/2): nothing hidden, no gamepad / analog interface.
+- [ ] Log after opening Lighting with an effect on: `lit slots outside the keys` (empty = no logo / side light).
+- [ ] Hardware (A75 Ultra 2025, `dev`): Performance > Start check, press every key, Done -> log `key check: 82 of 82 keys checked; short: ...`. Use the numbers to see what a healthy key reads (limits in `keycheck.rs`: 0.4 mm short, 0.15 mm at rest, 3 s) and whether dead zones change the reading.
+- [ ] Hardware: Switch type on one key -> Save verified, then back. Only with the right switch does the travel make sense, so don't leave it changed.
+- [ ] Key check for the original boards: `FD 06` frames carry the whole table, so feed `KeyCheck` only values that changed (else "not back up" never triggers); live depth on them is unconfirmed too.
 - [ ] Windows (`dev`): name a profile -> tray menu and tooltip show it (also with `&`), per-app rule lists it, name kept after restart; UI and tray agent from the same build (an older agent drops names when it saves its settings).
 - [x] Other gen-2 boards (2026-12-08, `dev`): FB5C A75 Pro (2025), FB5E A75 Master (2025, K75M), FB50 X60 Future, FB42 X60 HE (K65) from the bundle's device table + layouts; demo `--g2board=pro|master|x60|x60he`. No hardware to test.
 - [ ] Owner of an A75 Pro / A75 Master (2025) / X60: connect, every key in the right place (no "keys could not be matched" note), save travel, remap, lighting, knob on the A75 Pro (fw ≥ 108).
